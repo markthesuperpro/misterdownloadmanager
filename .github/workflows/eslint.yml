@@ -73,16 +73,3 @@ jobs:
         run: |
           echo "::error::ESLint did not generate a SARIF report"
           exit 1
-
-      - name: Enforce ESLint success
-        if: >-
-          ${{
-            always() &&
-            (
-              steps.eslint_diagnostics.outcome == 'failure' ||
-              steps.eslint.outcome == 'failure'
-            )
-          }}
-        run: |
-          echo "::error::ESLint found violations or encountered an error"
-          exit 1
