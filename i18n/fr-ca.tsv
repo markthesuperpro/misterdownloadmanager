@@ -806,6 +806,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	Adresses laissées au navigateur
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	Adresses séparées par des espaces, par exemple a.com *.a.com ; vide prend les fichiers de tous les sites
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1171,7 +1175,6 @@
 #, machine
 	Azerbaijan	Azerbaïdjan
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -2352,7 +2355,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	Téléchargement et vérification de ffmpeg (environ 80 Mo)...
+	Downloading and verifying ffmpeg (about 7 MB)...	Téléchargement et vérification de ffmpeg (environ 7 Mo)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -6186,6 +6189,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	Moteur de recherche
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	Rechercher ou saisir une adresse
 #. text in langpick.rs
 #, machine
 	Search:	Rechercher :
@@ -6655,6 +6662,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	Sites dont vous avez choisi de faire confiance au certificat de sécurité. Chaque entrée est épinglée à l’empreinte SHA-256 de ce certificat.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	Sites :
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7229,7 +7240,7 @@
 	The archive was moved to the Trash	L’archive a été déplacée vers la Corbeille
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	Les meilleures qualités, MP3, Opus et FLAC, nécessitent ffmpeg (environ 80 Mo).
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	Les meilleures qualités, MP3, Opus et FLAC, nécessitent ffmpeg (environ 7 Mo).
 #. text in the Download video window
 #. in Download video, on 32-bit Windows (no button: no ffmpeg build MDM can check exists for it); Helpers... is the button below
 #. the trailing ... means it is still going on: keep it
@@ -7583,6 +7594,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	Le téléchargement sélectionné n’est pas terminé. Êtes-vous sûr de vouloir le supprimer\nde la liste des téléchargements de Mister Download Manager?
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	La qualité sélectionnée n’est plus disponible. Choisissez une autre qualité.
 #. text in errors.rs
 #, machine
 	the server answered {status}	le serveur a répondu {status}
@@ -10544,6 +10558,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	Ce navigateur n’est pas coché dans Options → Général.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	Ce choix a expiré. Choisissez à nouveau une qualité.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine

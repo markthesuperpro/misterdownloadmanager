@@ -648,6 +648,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	כתובות שהושארו לטיפול הדפדפן
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	כתובות מופרדות ברווחים, לדוגמה a.com *.a.com; ריק משיג קבצים מכל אתר
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1004,7 +1008,6 @@
 #, machine
 	Azerbaijan	אזרבייג'ן
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -2180,7 +2183,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	מוריד ומאמת את ffmpeg (כ-80 מ"ב)...
+	Downloading and verifying ffmpeg (about 7 MB)...	מוריד ומאמת את ffmpeg (כ-7 מ"ב)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -6010,6 +6013,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	מנוע חיפוש
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	חפש או הקלד כתובת
 #. text in langpick.rs
 #, machine
 	Search:	חיפוש:
@@ -6479,6 +6486,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	אתרים שבחרת לתת אמון באישור האבטחה שלהם. כל רשומה מוצמדת לטביעת האצבע SHA-256 של האישור.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	אתרים:
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7053,7 +7064,7 @@
 	The archive was moved to the Trash	הארכיון הועבר לאשפה
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	האיכויות הטובות ביותר, MP3, Opus ו-FLAC, דורשות את ffmpeg (כ-80 מגה-בייט).
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	האיכויות הטובות ביותר, MP3, Opus ו-FLAC, דורשות את ffmpeg (כ-7 מגה-בייט).
 #. text in the Download video window
 #. in Download video, on 32-bit Windows (no button: no ffmpeg build MDM can check exists for it); Helpers... is the button below
 #. the trailing ... means it is still going on: keep it
@@ -7407,6 +7418,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	ההורדה שנבחרה לא הושלמה. למחוק\nאותה מרשימת ההורדות של Mister Download Manager?
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	האיכות שנבחרה אינה זמינה עוד. בחר איכות אחרת.
 #. text in errors.rs
 #, machine
 	the server answered {status}	השרת השיב {status}
@@ -10072,6 +10086,10 @@ extension	No video or sound found on this page yet. Play it, then open this agai
 #, machine
 extension	No video to download here	אין כאן סרטון להורדה
 #. text in the browser extension
+#. video overlay menu chip to download video without subtitles
+#, machine
+extension	None	ללא
+#. text in the browser extension
 #. under the extension's name in the toolbar button's popup: the browser can't reach the app (why is said below it); short
 #, machine
 extension	Not connected	לא מחובר
@@ -10304,6 +10322,10 @@ extension	Start Mister Download Manager	הפעל את Mister Download Manager
 #, machine
 extension	Starting...	מפעיל...
 #. text in the browser extension
+#. video overlay menu filter label for subtitle track selection
+#, machine
+extension	Subtitles	כתוביות
+#. text in the browser extension
 #. link at the foot of the toolbar button's popup to the creator's GitHub Sponsors page (MDM is free; this is an optional donation)
 #, machine
 extension	Support MDM	תמוך ב-MDM
@@ -10360,6 +10382,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	דפדפן זה אינו מסומן ב'אפשרויות' ← 'כללי'.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	בחירה זו פגה. בחר איכות שוב.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine

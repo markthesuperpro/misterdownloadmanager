@@ -806,6 +806,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	Adresse fir de Browser
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	Adressen duerch Espaacen getrennt, zum Beispill a.com *.a.com; eidel hëlt Dateien vun all Websäit
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1171,7 +1175,6 @@
 #, machine
 	Azerbaijan	Aserbaidschan
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -2352,7 +2355,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	Lueden an iwwerpréiwen ffmpeg (ongeféier 80 MB)...
+	Downloading and verifying ffmpeg (about 7 MB)...	Lueden an iwwerpréiwen ffmpeg (ongeféier 7 MB)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -6186,6 +6189,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	Sichmaschinn
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	Sichen oder eng Adress aginn
 #. text in langpick.rs
 #, machine
 	Search:	Sichen:
@@ -6655,6 +6662,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	Säiten, deenen hire Sécherheetszertifikat Dir vertraut hutt. All Entrée ass un de SHA-256 Fangerofdrock vun deem Zertifikat gebonnen.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	Websäiten:
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7229,7 +7240,7 @@
 	The archive was moved to the Trash	D'Archiv gouf an den Dreck geréckelt
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	Déi bescht Qualitéiten, MP3, Opus a FLAC brauchen ffmpeg (ongeféier 80 MB).
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	Déi bescht Qualitéiten, MP3, Opus a FLAC brauchen ffmpeg (ongeféier 7 MB).
 #. text in the Download video window
 #. in Download video, on 32-bit Windows (no button: no ffmpeg build MDM can check exists for it); Helpers... is the button below
 #. the trailing ... means it is still going on: keep it
@@ -7583,6 +7594,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	Den ausgewielten Download ass net komplett. Sidd Dir sécher, datt Dir en aus der Mister Download Manager Downloadlëscht läsche wëllt?
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	Déi gewielte Qualitéit ass net méi disponibel. Wielt eng aner Qualitéit.
 #. text in errors.rs
 #, machine
 	the server answered {status}	de Server huet {status} geäntwert
@@ -10544,6 +10558,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	Dëse Browser ass net an den Optiounen → Allgemeng ugekräizt.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	Dës Wiel ass ofgelaf. Wielt w.e.g. nach eng Kéier eng Qualitéit.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine

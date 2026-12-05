@@ -6,6 +6,18 @@ MDM downloads videos from their web pages: YouTube, Vimeo, Dailymotion, Twitch, 
 
 ## Start a video download
 
+With the browser extension, open the menu on **Download video** and choose a video quality or
+an audio format.
+
+When **Options → Downloads → Show start download dialog** is on, MDM opens its video window
+with that choice already selected. Check **Save to** and **File name**, then click **Download Now**
+to start, or **Later** to queue it without starting. **Cancel** closes the window without adding
+a download.
+
+With the setting off, MDM adds the choice directly, starting it or leaving it queued according
+to your download settings. **All qualities and subtitles...** opens the full video window so
+you can choose a quality and subtitles there.
+
 - Give the video's page address to **Add URL** (**Ctrl+N**). MDM recognises video pages and opens the video window, already looking the page up.
 - Or choose **Tasks → Download video from a page...**, paste the address into **Page address** and click **Look up**.
 
@@ -27,8 +39,8 @@ downloads them from their official releases with its own downloader, so a cut co
 resumes, and uses your proxy settings:
 
 - **yt-dlp** (about 23 MB) looks the page up and finds where the video and its sound come from; MDM downloads them ([How a video comes down](#how-a-video-comes-down)). The first time, click **Install yt-dlp**. MDM checks the download against the signature yt-dlp's developers publish before it uses it.
-- **ffmpeg** (about 80 MB) joins a video and its sound when a site keeps them apart, which most sites do for the higher qualities, and turns the sound into an MP3, Opus or FLAC file. Click **Install ffmpeg** when MDM offers it. MDM installs only a build its maintainers checked: the download must match the SHA-256 in MDM's own list of builds, which carries MDM's signature. When that list can't be downloaded or checked, MDM says so and installs nothing; you can still choose your own ffmpeg in **Helpers...**.
-- **Each processor gets its own build:** yt-dlp's for x64, ARM64 and 32-bit Windows and for Linux on ARM, and ffmpeg's for x64 and ARM64 Windows. No ffmpeg is built for 32-bit Windows that MDM can check, so there MDM offers none: choose your own in **Helpers...** (below), or download the qualities that come with their sound.
+- **ffmpeg** (about 7 MB) joins a video and its sound when a site keeps them apart, which most sites do for the higher qualities, and turns the sound into an MP3, Opus or FLAC file. Click **Install ffmpeg** when MDM offers it. MDM installs only a build its maintainers checked: the download must match the SHA-256 in MDM's own list of builds, which carries MDM's signature. When that list can't be downloaded or checked, MDM says so and installs nothing; you can still choose your own ffmpeg in **Helpers...**.
+- **Each processor gets its own build:** yt-dlp's for x64, ARM64 and 32-bit Windows and for Linux on ARM, and ffmpeg's for x64, ARM64 and 32-bit Windows. MDM's ffmpeg is a slim build of its own, made from ffmpeg's source with only what MDM uses, and tested with every video feature on each processor before a release.
 
 You can install them ahead of time too: in **Helpers...**, a helper that isn't there yet says *Not installed yet*, and **Install yt-dlp**, **Install ffmpeg** or **Install gallery-dl** in its row downloads MDM's own copy, checked the same way, and keeps it up to date from then on. Where MDM has no copy for your system, the button is greyed out and the row says what to do instead.
 
@@ -168,6 +180,10 @@ When the video has subtitles, the **Subtitles** list offers them: the uploader's
 - A sound-only choice (**Audio only**, MP3, Opus, FLAC) has no subtitles.
 
 MDM offers the same choice again for the next video when it has that language.
+
+### Subtitles the page's own player shows
+
+Many sites play their subtitles from files of their own (`.vtt`, `.srt`, `.ass`, `.ttml`) that yt-dlp doesn't know of. The browser add-on notes the subtitle tracks the page's player declares and the subtitle files it loads (not the picture strips some players use for previews), and offers them in the **Subtitles** list too, by their name and language, and in the **Download video** button's menu, where **None** downloads the video without them. The one you choose is saved beside the video as SRT when ffmpeg is there (a name already taken gets a number, a file you had is never replaced), and put into the video with **Put them into the video** (MP4, MKV or WebM). Subtitles of an address on your computer or your local network are only taken from a page that is there too.
 
 A site may refuse subtitles when it's asked too often: YouTube does, most of all for its translated captions. The video is saved all the same. MDM asks for the subtitles once more after 20 seconds, and if they still don't come, the **Download complete** window and the download's log say which ones are missing and why. Try them again later. When subtitles meant to go inside the video only come on that second try, they're saved beside it instead.
 

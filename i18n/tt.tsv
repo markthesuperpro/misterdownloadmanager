@@ -806,6 +806,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	Браузерга калдырылган адреслар
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	Адреслар бушлыклар белән аерылган, мәсәлән a.com *.a.com; буш булса, файллар һәр сайттан ала
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1162,7 +1166,6 @@
 #, machine
 	Azerbaijan	Азәрбайҗан
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -2338,7 +2341,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	ffmpeg тикшерелә һәм йөкләнә (якынча 80 МБ)...
+	Downloading and verifying ffmpeg (about 7 MB)...	ffmpeg тикшерелә һәм йөкләнә (якынча 7 МБ)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -6168,6 +6171,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	Эзләү системасы
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	Эзләү яки адрес кертү
 #. text in langpick.rs
 #, machine
 	Search:	Эзләү:
@@ -6637,6 +6644,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	Сезнең куркынычсызлык сертификатына ышанган сайтлар. Һәр язма шул сертификатның SHA-256 бармак эзенә беркетелгән.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	Сайтлар:
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7211,7 +7222,7 @@
 	The archive was moved to the Trash	Архив Чүп савытына күчерелде
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	Иң яхшы сыйфатлар, MP3, Opus һәм FLAC өчен ffmpeg (якынча 80 МБ) кирәк.
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	Иң яхшы сыйфатлар, MP3, Opus һәм FLAC өчен ffmpeg (якынча 7 МБ) кирәк.
 #. text in the Download video window
 #. in Download video, on 32-bit Windows (no button: no ffmpeg build MDM can check exists for it); Helpers... is the button below
 #. the trailing ... means it is still going on: keep it
@@ -7565,6 +7576,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	Сайланган йөкләү тәмамланмаган. Сез аны Mister Download Manager йөкләүләр исемлегеннән бетерергә телисезме?
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	Сайланган сыйфат инде юк. Башка сыйфат сайлагыз.
 #. text in errors.rs
 #, machine
 	the server answered {status}	сервер {status} дип җавап бирде
@@ -10526,6 +10540,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	Бу браузер Көйләүләр → Гомуми битендә билгеләнмәгән.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	Бу сайлау вакыты чыкты. Сыйфатны яңадан сайлагыз.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine
