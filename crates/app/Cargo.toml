@@ -54,6 +54,8 @@ mdm-remote.workspace = true
 mdm-aria2.workspace = true
 mdm-tools.workspace = true
 mdm-torrent.workspace = true
+# The version and the update check's order (help.rs).
+mdm-version.workspace = true
 open.workspace = true
 reqwest.workspace = true
 serde.workspace = true
@@ -147,7 +149,9 @@ image = { workspace = true, features = ["jpeg", "gif", "webp", "bmp"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 # Finder's file icons (unix.rs file_icon); already in the tree through winit and rfd.
 objc2 = "0.6.5"
-objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCalendar", "CFDateFormatter", "CFLocale", "CFString"] }
+# CFRunLoop: the window thread's waits in its run loop, told to the freeze watchdog (unix.rs
+# watch_run_loop, #1314).
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std", "CFCalendar", "CFDateFormatter", "CFLocale", "CFRunLoop", "CFString"] }
 # .torrent files and magnet links Finder hands over as Apple events (unix.rs open_events, #698).
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSString", "NSGeometry", "objc2-core-foundation", "NSAppleEventDescriptor", "NSAppleEventManager", "NSNotification", "NSURL", "NSArray"] }
 # The share sheet for a downloaded file from the browser popup's list (unix.rs share_file, #1496):
@@ -178,8 +182,9 @@ libc = "0.2.191"
 brotli = "9.1.1"
 
 [target.'cfg(windows)'.build-dependencies]
-# Embeds the exe icon and version info (build.rs).
+# Embeds the exe icon and version info (build.rs): Windows' four numbers from mdm-version.
 winresource = "0.1"
+mdm-version.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true

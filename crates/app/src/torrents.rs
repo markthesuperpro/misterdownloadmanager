@@ -330,6 +330,44 @@ pub async fn read_kept(hash: &str) -> Result<Vec<u8>, String> {
     })
 }
 
+/// The torrent's largest chosen video or sound file (#1682: what Preview opens), from its own
+/// list (the .torrent kept for it): never a file of the user's beside its files. None: it has
+/// none. Each torrent's list is read once (the menu asks while it is shown).
+pub fn preview_file(spec: &TorrentSpec) -> Option<PathBuf> {
+    type Files = Vec<Option<(PathBuf, u64)>>;
+    static LISTS: std::sync::LazyLock<std::sync::Mutex<HashMap<String, Files>>> =
+        std::sync::LazyLock::new(Default::default);
+    let mut lists = LISTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let files = lists.entry(spec.hash.clone()).or_insert_with(|| {
+        torrent_file(&spec.hash)
+            .and_then(|f| std::fs::read(f).ok())
+            .and_then(|b| mdm_torrent::files_from_bytes(&b).ok())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| (!f.padding).then_some((f.path, f.size)))
+            .collect()
+    });
+    files
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| spec.files.as_ref().is_none_or(|chosen| chosen.contains(i)))
+        .filter_map(|(_, f)| f.as_ref())
+        // Only a plain path inside the torrent's folder.
+        .filter(|(p, _)| {
+            p.components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        })
+        .filter(|(p, _)| {
+            p.file_name()
+                .and_then(|n| n.to_str())
+                .is_some_and(crate::model::Category::playable)
+        })
+        .max_by_key(|(_, size)| *size)
+        .map(|(p, _)| spec.folder.join(p))
+}
+
 /// A magnet link for a torrent in the list, with its trackers, from the .torrent kept for it.
 pub fn magnet_of(hash: &str) -> Option<String> {
     let bytes = std::fs::read(torrent_file(hash)?).ok()?;
@@ -1915,6 +1953,7 @@ impl Run {
             finishing: None,
             kept: None,
             checksum_warning: None,
+            mirrors: Vec::new(),
         };
         if *self.stopped.lock().unwrap() {
             s.state = State::Cancelled;
@@ -2082,6 +2121,40 @@ pub fn details_of(t: &Torrents, hash: &str) -> Option<Details> {
         trackers: swarm.trackers,
         pieces: swarm.pieces,
         stats: Some(stats),
+    })
+}
+
+/// A finished torrent the session doesn't hold (its sharing stopped, or not started since MDM
+/// started): what its kept .torrent file says, its chosen files whole (#2477). No peers, pieces
+/// or live numbers: those are the session's. None when the file is gone or isn't this torrent.
+pub fn kept_details(spec: &TorrentSpec) -> Option<Details> {
+    let bytes = mdm_torrent::read_file(&torrent_file(&spec.hash)?).ok()?;
+    kept_details_from(spec, &bytes)
+}
+
+fn kept_details_from(spec: &TorrentSpec, bytes: &[u8]) -> Option<Details> {
+    let meta = mdm_torrent::librqbit::torrent_from_bytes(bytes).ok()?;
+    if !meta.info_hash.as_string().eq_ignore_ascii_case(&spec.hash) {
+        return None;
+    }
+    let piece_length = meta.info.data.piece_length;
+    let entries = mdm_torrent::files_from_bytes(bytes).ok()?;
+    Some(Details {
+        files: entries
+            .into_iter()
+            .enumerate()
+            .filter(|(_, f)| !f.padding)
+            .map(|(i, f)| {
+                let on = spec.files.as_ref().is_none_or(|c| c.contains(&i));
+                let done = if on { f.size } else { 0 };
+                (i, f, on, done)
+            })
+            .collect(),
+        piece_length,
+        peers: Vec::new(),
+        trackers: mdm_torrent::trackers::listed(bytes),
+        pieces: Vec::new(),
+        stats: None,
     })
 }
 
@@ -2334,6 +2407,42 @@ mod tests {
             ends_first: true,
             public_list: 0,
         }
+    }
+
+    /// #2477: a finished torrent the session doesn't hold shows what its kept .torrent says:
+    /// its files (the chosen ones whole), its trackers; never another torrent's file.
+    #[test]
+    fn a_finished_torrents_page_reads_its_kept_file() {
+        let info = "d5:filesld6:lengthi5e4:pathl5:a.bineed6:lengthi7e4:pathl5:b.bineee\
+                    4:name3:set12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaae";
+        let own = "http://own.example/announce";
+        let bytes = format!("d8:announce{}:{own}4:info{info}e", own.len()).into_bytes();
+        let hash = mdm_torrent::librqbit::torrent_from_bytes(&bytes)
+            .unwrap()
+            .info_hash
+            .as_string();
+        let mut spec = a_spec();
+        spec.hash = hash;
+        spec.files = Some(vec![1]);
+        let d = kept_details_from(&spec, &bytes).unwrap();
+        let files: Vec<(String, bool, u64)> = d
+            .files
+            .iter()
+            .map(|(_, f, on, done)| (f.path.display().to_string(), *on, *done))
+            .collect();
+        assert_eq!(
+            files,
+            [
+                ("a.bin".to_owned(), false, 0),
+                ("b.bin".to_owned(), true, 7)
+            ]
+        );
+        assert_eq!(d.trackers, [own]);
+        assert_eq!(d.piece_length, 16384);
+        assert!(d.stats.is_none() && d.peers.is_empty());
+        // Another torrent's file under its name: nothing.
+        spec.hash = "ab".repeat(20);
+        assert!(kept_details_from(&spec, &bytes).is_none());
     }
 
     #[test]

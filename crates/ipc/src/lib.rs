@@ -61,6 +61,12 @@ pub struct Command {
     /// another. An older extension sends `cookies` only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cookie_jar: Vec<BrowserCookie>,
+    /// From the browser (a YouTube page): which of the browser's signed-in Google accounts the
+    /// page used. The cookie jar signs every account in at once; YouTube picks one by its index
+    /// (`X-Goog-AuthUser`) and a brand channel by its page id (`X-Goog-PageId`). None for the
+    /// first account, which yt-dlp picks anyway, and from an older extension.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub google_account: Option<GoogleAccount>,
     pub user_agent: Option<String>,
     /// From the browser: where its redirects from `url` ended (`url` stays the address asked
     /// for, so an expired signed link can be renewed from it).
@@ -169,6 +175,11 @@ pub struct Command {
     /// context (`private` must be the look-up's); answered `started` or `queued`, or
     /// `use-window` when it can't be (the Download video window then does it).
     pub video_pick: Option<VideoPick>,
+    /// External subtitle tracks captured by the browser extension (`<track>` elements or
+    /// subtitle network responses) for `video_page` or `video_lookup`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[schemars(skip)]
+    pub external_subs: Vec<ExternalSub>,
     /// From that button's menu: never show it on this site (a host name) again.
     pub panel_hide_site: Option<String>,
     /// From that button's "Turn on" (after "Never on <site>"): show it on this site again.
@@ -315,6 +326,29 @@ pub struct BrowserCookie {
     pub expires: Option<f64>,
 }
 
+/// The Google account a YouTube page was signed in as ([`Command::google_account`]): the
+/// account's place among the browser's signed-in ones (`authuser`, 0 for the first) and, for a
+/// brand channel, its page id (the extension's `authUser` and `pageId`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct GoogleAccount {
+    #[serde(alias = "authUser")]
+    pub auth_user: u32,
+    #[serde(alias = "pageId", skip_serializing_if = "Option::is_none")]
+    pub page_id: Option<String>,
+}
+
+impl GoogleAccount {
+    /// Not the first account's own channel: one yt-dlp wouldn't pick by itself.
+    pub fn chosen(&self) -> bool {
+        self.auth_user > 0
+            || self
+                .page_id
+                .as_deref()
+                .is_some_and(|p| !p.trim().is_empty())
+    }
+}
+
 /// The video the browser's quality menu asks about ([`Command::video_lookup`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -330,6 +364,24 @@ pub struct VideoLookup {
     pub store_id: Option<String>,
 }
 
+/// An external subtitle track captured from the browser (network request or DOM `<track>`),
+/// carried with a video page lookup or download.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(default)]
+pub struct ExternalSub {
+    pub url: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lang: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ext: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub referer: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<String>,
+}
+
 /// A choice made in the browser's quality menu ([`Command::video_pick`]).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(default)]
@@ -340,6 +392,12 @@ pub struct VideoPick {
     pub choice: usize,
     /// The cookie store the choice was made in: the look-up's, or it isn't taken.
     pub store_id: Option<String>,
+    /// Selected subtitle code from [`api::VideoLookupAnswer::subtitles`] (`""` or None for default/none).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_lang: Option<String>,
+    /// Whether the selected subtitle is an automatic caption track.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub_auto: Option<bool>,
 }
 
 impl Command {
@@ -1257,6 +1315,7 @@ mod tests {
                 token: "abc".into(),
                 choice: 2,
                 store_id: None,
+                ..Default::default()
             }),
             startup: true,
             ..Default::default()
@@ -1300,6 +1359,7 @@ mod tests {
                 token: "abc".into(),
                 choice: 3,
                 store_id: Some("firefox-private".into()),
+                ..Default::default()
             })
         );
         let raw: Command =

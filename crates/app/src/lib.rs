@@ -40,12 +40,14 @@ mod hold;
 mod hotkey;
 mod i18n;
 mod icons;
+mod interrupted;
 mod langpick;
 mod launch;
 mod linkparts;
 mod list;
 mod lookwatch;
 mod model;
+mod mover;
 mod native;
 mod netwatch;
 mod options;
@@ -59,6 +61,7 @@ mod properties;
 mod queue;
 mod quota;
 mod recent;
+mod refreshdlg;
 mod regional;
 mod relocate;
 mod remote;
@@ -353,6 +356,27 @@ pub fn quiet(builder: egui::ViewportBuilder) -> egui::ViewportBuilder {
     }
 }
 
+/// The most worker threads the runtime downloads run on starts (#2447). Tokio's default is one
+/// per logical core: 16 on a 16-core PC, 53 threads in all, idle. Downloads wait on the network
+/// and the disk (the disk's writes run on the runtime's blocking threads, apart from these).
+/// Measured there (10 HTTPS downloads of 100 MB at once from 127.0.0.1, then a 1 GB torrent from
+/// four seeders on 127.0.0.1, 5 interleaved runs each): 4 workers kept both at full speed, as
+/// fast as 16 (0.91 s and 2.56 s against 1.01 s and 2.58 s), with 12 fewer threads; 2 workers
+/// fell behind (4.47 s and 3.83 s).
+const RUNTIME_WORKERS: usize = 4;
+
+/// The runtime downloads, torrents, the remote control and the window's other background work
+/// run on: [`RUNTIME_WORKERS`] workers, or one per core when there are fewer. `TOKIO_WORKER_THREADS`
+/// still sets the number, as for any Tokio program.
+pub(crate) fn runtime() -> std::io::Result<tokio::runtime::Runtime> {
+    let mut builder = tokio::runtime::Builder::new_multi_thread();
+    if std::env::var_os("TOKIO_WORKER_THREADS").is_none() {
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        builder.worker_threads(RUNTIME_WORKERS.min(cores));
+    }
+    builder.enable_all().build()
+}
+
 /// How this start shows the main window (#226).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Start {
@@ -573,7 +597,7 @@ fn app() -> eframe::Result {
     let _ = mdm_ipc::serve(tx, move || wake());
 
     // Downloads run on a Tokio runtime; the UI thread only reads snapshots.
-    let rt = tokio::runtime::Runtime::new().expect("tokio runtime");
+    let rt = runtime().expect("tokio runtime");
     let handle = rt.handle().clone();
     // The list and settings, read before the window opens: it comes back where it was left.
     let loaded = store::load();
@@ -707,11 +731,15 @@ fn app() -> eframe::Result {
         renderer::overridden(&args).as_deref(),
         renderer::Known::read(),
     );
+    #[cfg(target_os = "macos")]
+    let menu_bar_only = start == Start::Session;
     let options = || eframe::NativeOptions {
         viewport: viewport.clone(),
         // Linux: X11 (XWayland) over Wayland when both are there, so menus open where clicked.
         #[cfg(target_os = "linux")]
         event_loop_builder: unix::event_loop_hook(),
+        #[cfg(target_os = "macos")]
+        event_loop_builder: menu_bar_only.then(unix::login_event_loop_hook),
         ..Default::default()
     };
     let result = renderer::run(APP_ID, &plan, options, move |cc| {
@@ -736,6 +764,13 @@ fn app() -> eframe::Result {
             loaded,
             start,
         )));
+        // MDM started itself again after its graphics device was lost (renderer.rs
+        // `start_again`, #2278): the downloads the last copy ran go on.
+        // Shared as running until the first tick starts them: a copy that ends before then
+        // hands them on again.
+        let interrupted = interrupted::take();
+        interrupted::share_running(interrupted.iter().copied());
+        app.borrow_mut().resume_at_start(interrupted);
         // The session's end saves as an Exit saves, and MDM ends. Windows (shut down, restart,
         // sign out, an installer's Restart Manager): before Windows is answered. Linux (logout,
         // shutdown): logind's SIGTERM at the next frame (`Shared::logic`, heard since the start:

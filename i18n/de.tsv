@@ -805,6 +805,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	Adressen, die dem Browser überlassen werden
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	Adressen durch Leerzeichen getrennt, z. B. a.com *.a.com; leer akzeptiert Dateien von jeder Website
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1170,7 +1174,6 @@
 #, machine
 	Azerbaijan	Aserbaidschan
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -1736,6 +1739,12 @@
 #. text in extension.rs
 #, machine
 	Connected: downloads from your browser now come here.	Verbunden: Downloads von Ihrem Browser kommen jetzt hierher.
+#. text in a download's progress window
+#. a connection's state: connecting to one of the download's mirrors (another server with the same file); {host} is its name
+#. {host} = a server name such as "example.com" (keep the braces as they are)
+#. the trailing ... means it is still going on: keep it
+#, machine
+	Connecting to mirror {host}...	Verbinden mit Spiegelserver {host}...
 #. text in phonekit.rs; text in a download's progress window
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -2349,7 +2358,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	ffmpeg wird heruntergeladen und überprüft (ca. 80 MB)...
+	Downloading and verifying ffmpeg (about 7 MB)...	ffmpeg wird heruntergeladen und überprüft (ca. 7 MB)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -4324,6 +4333,14 @@
 #. Torrent settings: the unit after the minutes box
 #, machine
 	minutes	Minuten
+#. text in a download's Properties window
+#. a download's Connection settings on a phone: the row of its mirrors, other addresses of the same file that parts of it come from
+#, machine
+	Mirrors	Spiegelserver
+#. text in requestedit.rs
+#. a download's Connection settings: label above the box of its mirrors, other addresses of the same file that parts of it may come from, one a line
+#, machine
+	Mirrors, other addresses of the same file, one a line:	Spiegelserver, andere Adressen derselben Datei, eine pro Zeile:
 #. text in a download's progress window
 #. legend: pieces not downloaded yet
 #, machine
@@ -4961,6 +4978,10 @@
 #. Add trackers: a line that isn't a tracker's address (http, https or udp)
 #, machine
 	Not a tracker address: {line}	Keine Tracker-Adresse: {line}
+#. text in requestedit.rs
+#. a download's Connection settings: a line of the Mirrors box isn't a web address; {address} is what was typed; keep https:// as it is
+#, machine
+	Not a web address: {address} (type each mirror whole, from https://)	Keine Webadresse: {address} (jeden Spiegelserver vollständig eingeben, mit https://)
 #. text in android.rs
 #. why a web page couldn't be opened on the phone: the address isn't a web page
 #, machine
@@ -5392,6 +5413,10 @@
 #. text in the Options window; text in phoneoptions.rs
 #, machine
 	Other	Andere
+#. text in a download's Properties window
+#. a download's Connection settings on a phone: the label of the box of its mirrors, other addresses of the same file
+#, machine
+	Other addresses of the same file, separated by spaces	Andere Adressen derselben Datei, durch Leerzeichen getrennt
 #. text in the Add torrent window
 #. Own trackers window title
 #, machine
@@ -5815,6 +5840,12 @@
 #, machine
 	Received from {device}	Empfangen von {device}
 #. text in a download's progress window
+#. a connection's state: receiving data from one of the download's mirrors (another server with the same file); {host} is its name
+#. {host} = a server name such as "example.com" (keep the braces as they are)
+#. the trailing ... means it is still going on: keep it
+#, machine
+	Receiving data from mirror {host}...	Daten werden von Spiegelserver {host} empfangen...
+#. text in a download's progress window
 #. the trailing ... means it is still going on: keep it
 #, machine
 	Receiving data...	Daten werden empfangen...
@@ -6182,6 +6213,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	Suchmaschine
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	Suchen oder Adresse eingeben
 #. text in langpick.rs
 #, machine
 	Search:	Suchen:
@@ -6650,6 +6685,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	Websites, deren Sicherheitszertifikat Sie als vertrauenswürdig eingestuft haben. Jeder Eintrag ist an den SHA-256-Fingerabdruck dieses Zertifikats gebunden.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	Websites:
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7224,7 +7263,7 @@
 	The archive was moved to the Trash	Das Archiv wurde in den Papierkorb verschoben
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	Die besten Qualitäten, MP3, Opus und FLAC, benötigen ffmpeg (ca. 80 MB).
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	Die besten Qualitäten, MP3, Opus und FLAC, benötigen ffmpeg (ca. 7 MB).
 #. text in the Download video window
 #. in Download video, on 32-bit Windows (no button: no ffmpeg build MDM can check exists for it); Helpers... is the button below
 #. the trailing ... means it is still going on: keep it
@@ -7578,6 +7617,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	Der ausgewählte Download ist nicht abgeschlossen. Möchten Sie ihn wirklich\naus der Mister Download Manager-Downloadliste löschen?
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	Die ausgewählte Qualität ist nicht mehr verfügbar. Wählen Sie eine andere Qualität.
 #. text in errors.rs
 #, machine
 	the server answered {status}	Der Server hat mit {status} geantwortet.
@@ -10248,6 +10290,10 @@ extension	No video or sound found on this page yet. Play it, then open this agai
 #, machine
 extension	No video to download here	Hier gibt es kein Video zum Herunterladen
 #. text in the browser extension
+#. video overlay menu chip to download video without subtitles
+#, machine
+extension	None	Keine
+#. text in the browser extension
 #. under the extension's name in the toolbar button's popup: the browser can't reach the app (why is said below it); short
 #, machine
 extension	Not connected	Nicht verbunden
@@ -10480,6 +10526,10 @@ extension	Start Mister Download Manager	Mister Download Manager starten
 #, machine
 extension	Starting...	Startet...
 #. text in the browser extension
+#. video overlay menu filter label for subtitle track selection
+#, machine
+extension	Subtitles	Untertitel
+#. text in the browser extension
 #. link at the foot of the toolbar button's popup to the creator's GitHub Sponsors page (MDM is free; this is an optional donation)
 #, machine
 extension	Support MDM	MDM unterstützen
@@ -10536,6 +10586,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	Dieser Browser ist in „Optionen → Allgemein“ nicht aktiviert.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	Diese Auswahl ist abgelaufen. Wählen Sie erneut eine Qualität.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine
@@ -11552,3 +11606,22 @@ unit	{n} MB	{n} MB
 #. {n} = a number (keep the braces as they are)
 #, machine
 unit	{n} MB/sec	{n} MB/s
+
+#. General checkbox on macOS: closing the main window also hides its Dock icon; downloads continue in the menu bar
+#, machine
+	Hide the Dock icon when closing the main window	Dock-Symbol beim Schließen des Hauptfensters ausblenden
+#. text in the download list (sizes, speeds, status)
+#. the phone's short time: hours and minutes, as "1 h 6 min" (a time left); {h} = hours, {m} = minutes
+#. {h} = hours; {m} = minutes (keep the braces as they are)
+#, machine
+	{h} h {m} min	{h} Std. {m} Min.
+#. text in the download list (sizes, speeds, status)
+#. the phone's short time: minutes, as "52 min" (a time left); {m} = minutes
+#. {m} = minutes (keep the braces as they are)
+#, machine
+	{m} min	{m} Min.
+#. text in the download list (sizes, speeds, status)
+#. the phone's short time: seconds, as "45 s" (a time left); {s} = seconds
+#. {s} = seconds (keep the braces as they are)
+#, machine
+	{s} s	{s} Sek.

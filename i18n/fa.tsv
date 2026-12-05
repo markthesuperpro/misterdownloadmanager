@@ -797,6 +797,10 @@
 #. window title: the addresses whose downloads stay with the browser
 #, machine
 	Addresses left to the browser	آدرس‌هایی که به مرورگر واگذار شده‌اند
+#. text in categories.rs
+#. hint under the category window's Sites box; keep a.com *.a.com as they are
+#, machine
+	Addresses separated by spaces, for example a.com *.a.com; empty takes files from every site	آدرس‌ها با فاصله جدا می‌شوند، برای مثال a.com *.a.com؛ خالی بودن به معنای دریافت فایل‌ها از تمام سایت‌ها
 #. text in phonebrowser.rs
 #. the phone's browser: the shield's sheet: the counts; {ads} = ads and trackers blocked on this page
 #, machine
@@ -1146,7 +1150,6 @@
 #, machine
 	Azerbaijan	آذربایجان
 #. text in phone.rs; text in phonebrowser.rs; text in phonekit.rs; button in setup.rs
-#. the phone's browser: the address bar's hint        "Search or type an address",
 #. the phone's browser: a button, back to the page before
 #. button of the first start's setup window: the step before
 #, machine
@@ -2315,7 +2318,7 @@
 #. text in the Download video window; text in videophone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
-	Downloading and verifying ffmpeg (about 80 MB)...	در حال بارگیری و تأیید ffmpeg (حدود 80 مگابایت)...
+	Downloading and verifying ffmpeg (about 7 MB)...	در حال بارگیری و تأیید ffmpeg (حدود 7 مگابایت)...
 #. text in gallerydlg.rs; text in galleryphone.rs
 #. the trailing ... means it is still going on: keep it
 #, machine
@@ -6145,6 +6148,10 @@
 #. the phone's browser's settings: the search engine
 #, machine
 	Search engine	موتور جستجو
+#. text in phonebrowser.rs
+#. the phone's browser: the address bar's hint
+#, machine
+	Search or type an address	جستجو یا وارد کردن نشانی
 #. text in langpick.rs
 #, machine
 	Search:	جستجو:
@@ -6614,6 +6621,10 @@
 #. Allowed certificates window: explanation
 #, machine
 	Sites whose security certificate you chose to trust. Each entry is pinned to that certificate's SHA-256 fingerprint.	سایت‌هایی که گواهی‌نامه امنیتی آن‌ها را مورد اعتماد قرار داده‌اید. هر ورودی به اثرانگشت SHA-256 آن گواهی‌نامه پین شده است.
+#. text in categories.rs
+#. label in the category window: the web sites a category takes files from
+#, machine
+	Sites:	سایت‌ها:
 #. text in the Link grabber window; text in a download's progress window; text in the Scheduler window; text in the Add torrent window
 #. column title: the file's size
 #. column title: file size
@@ -7188,7 +7199,7 @@
 	The archive was moved to the Trash	بایگانی به زباله‌دان منتقل شد
 #. text in the Download video window
 #, machine
-	The best qualities, MP3, Opus and FLAC need ffmpeg (about 80 MB).	بهترین کیفیت‌ها، MP3، Opus و FLAC به ffmpeg (حدود 80 مگابایت) نیاز دارند.
+	The best qualities, MP3, Opus and FLAC need ffmpeg (about 7 MB).	بهترین کیفیت‌ها، MP3، Opus و FLAC به ffmpeg (حدود 7 مگابایت) نیاز دارند.
 #. text in the Download video window
 #. in Download video, on macOS and Linux (no button: the system installs it)
 #, machine
@@ -7537,6 +7548,9 @@
 #. \\n starts a new line: break lines where they fit the translation
 #, machine
 	The selected download is not complete. Are you sure you want to delete\nit from Mister Download Manager list of downloads?	بارگیری انتخاب‌شده کامل نشده است. آیا مطمئن هستید که می‌خواهید آن را از فهرست بارگیری‌های Mister Download Manager حذف کنید؟
+#. text in the Download video window
+#, machine
+	The selected quality is no longer available. Choose another quality.	کیفیت انتخاب‌شده دیگر در دسترس نیست. کیفیت دیگری را انتخاب کنید.
 #. text in errors.rs
 #, machine
 	the server answered {status}	سرور پاسخ داد {status}
@@ -10193,6 +10207,10 @@ extension	No video or sound found on this page yet. Play it, then open this agai
 #, machine
 extension	No video to download here	ویدیویی برای دانلود در اینجا نیست
 #. text in the browser extension
+#. video overlay menu chip to download video without subtitles
+#, machine
+extension	None	هیچ‌کدام
+#. text in the browser extension
 #. under the extension's name in the toolbar button's popup: the browser can't reach the app (why is said below it); short
 #, machine
 extension	Not connected	متصل نیست
@@ -10417,6 +10435,10 @@ extension	Start Mister Download Manager	اجرای Mister Download Manager
 #, machine
 extension	Starting...	در حال شروع...
 #. text in the browser extension
+#. video overlay menu filter label for subtitle track selection
+#, machine
+extension	Subtitles	زیرنویس‌ها
+#. text in the browser extension
 #. link at the foot of the toolbar button's popup to the creator's GitHub Sponsors page (MDM is free; this is an optional donation)
 #, machine
 extension	Support MDM	پشتیبانی از MDM
@@ -10473,6 +10495,10 @@ extension	These are the downloads of the Mister Download Manager at {server}. Op
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
 extension	This browser isn't ticked in Options → General.	این مرورگر در گزینه‌ها ← عمومی علامت نخورده است.
+#. text in the browser extension
+#. browser video download could not use the confirmed lookup; ask the user to select again instead of silently changing the format
+#, machine
+extension	This choice expired. Choose a quality again.	این انتخاب منقضی شد. دوباره کیفیتی را انتخاب کنید.
 #. text in the browser extension
 #. choice under Send downloads to: the Mister Download Manager on this computer
 #, machine
@@ -11464,3 +11490,7 @@ unit	{n} MB	{n} مگابایت
 #. unit after a number in the download list (sizes, speeds, status)
 #. {n} = a number (keep the braces as they are)
 unit	{n} MB/sec	{n} مگابایت/ثانیه
+
+#. General checkbox on macOS: closing the main window also hides its Dock icon; downloads continue in the menu bar
+#, machine
+	Hide the Dock icon when closing the main window	پنهان کردن آیکون Dock هنگام بستن پنجرهٔ اصلی

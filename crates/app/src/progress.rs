@@ -139,11 +139,9 @@ enum TTab {
 pub const NO_DIAL_UP: &str = crate::i18n::mark("This system has no dial-up connections to hang up");
 
 /// The window's frames while its bar glides ([`Glide`]): as often as the bar moves a pixel, 25 a
-/// second at most, only while its download runs and its figures move ([`glide_frame`]).
+/// second at most, only while its download runs, its figures move and MDM's main window is hidden
+/// in the notification area ([`glide_frame`]).
 const GLIDE_FRAME: std::time::Duration = std::time::Duration::from_millis(40);
-/// The same while MDM's main window is shown: each frame draws it again too, about three times a
-/// progress window's work (measured: 25 a second then took 5 % of a core more, 12.5 half that).
-const GLIDE_FRAME_MAIN: std::time::Duration = std::time::Duration::from_millis(80);
 /// The app's own frames while a download runs (app.rs): a bar slower than a pixel in this long
 /// needs no frames of its own.
 const APP_FRAME: f64 = 0.25;
@@ -197,14 +195,25 @@ struct Drawn {
 
 /// When the progress window wants its next frame while its bar moves at `rate` bytes a second
 /// of `total`, on a screen of `ppp` pixels a point: when the bar has moved a pixel, 25 frames a
-/// second at most (12.5 while the main window is shown, `main`); none when it moves less than a
-/// pixel between the app's own frames (a slow download, an unknown size, a bar standing still).
+/// second at most; none when it moves less than a pixel between the app's own frames (a slow
+/// download, an unknown size, a bar standing still), and none while MDM's main window isn't hidden
+/// in the notification area (`main`): the bar glides on the app's own frames then, four a second.
+///
+/// Every window of MDM draws in one pass of the main window, so each frame of the glide drew the
+/// main window again, and both were presented: 12 frames a second instead of 0.5.2's 4 while a
+/// download ran with the window open, which doubled the processor time MDM used with Direct3D 12,
+/// where each frame costs more than with OpenGL (#2450). With the main window hidden in the
+/// notification area it isn't painted, and the glide keeps its own frames (a minimized main
+/// window counts as shown, as it did).
 fn glide_frame(rate: f64, total: Option<u64>, ppp: f32, main: bool) -> Option<std::time::Duration> {
+    if main {
+        return None;
+    }
     let total = total.filter(|t| *t > 0)? as f64;
     let pixels = rate / total * BAR_WIDTH * f64::from(ppp);
     let every = 1.0 / pixels;
-    let cap = if main { GLIDE_FRAME_MAIN } else { GLIDE_FRAME };
-    (pixels > 0.0 && every < APP_FRAME).then(|| std::time::Duration::from_secs_f64(every).max(cap))
+    (pixels > 0.0 && every < APP_FRAME)
+        .then(|| std::time::Duration::from_secs_f64(every).max(GLIDE_FRAME))
 }
 
 impl Glide {
@@ -327,7 +336,8 @@ pub struct Progress {
     minimized_sent: bool,
     /// Options → General → "Minimize to the notification area": Minimize hides it there too.
     pub minimize_to_tray: bool,
-    /// MDM's main window is shown (set by the app each frame): the glide's frames draw it too.
+    /// MDM's main window isn't hidden in the notification area (set by the app each frame): every
+    /// frame runs its pass too, so the bar glides on the app's own frames (#2450).
     pub main_shown: bool,
     /// The speed limit holding the download back (set by the app each frame, #1191): its
     /// Transfer rate names it.
@@ -632,7 +642,9 @@ impl Progress {
                 return Action::None;
             }
             let _ = (&title_now, &drawn.segments);
-            self.phone_page(ctx, key, &title_now, item, snap, frac, bar)
+            // The page's title is the file's name: its percentage is on the page, not before
+            // the name as the desktop's window title has it ("0% name").
+            self.phone_page(ctx, key, &item.file_name, item, snap, frac, bar)
         } else {
             ctx.show_viewport_immediate(vid, builder, |ui, _| {
                 crate::dialogs::keyboard_to_click(ui.ctx());
@@ -1001,7 +1013,7 @@ impl Progress {
     ) -> Action {
         use crate::app::phone::Ico;
         use crate::phonekit::{self as kit, Row, Trailing};
-        let (rows, explained) = self.figures(item, snap, frac);
+        let (rows, explained) = self.figures(item, snap, frac, true);
         let error = explained
             .then(|| crate::i18n::sentence_start(item.error.as_deref().unwrap_or_default()));
         let address = crate::i18n::ltr(item.file_address().as_str());
@@ -1032,9 +1044,9 @@ impl Progress {
                     egui::vec2(w - 2.0 * kit::dp::MARGIN, 4.0),
                 );
                 if frac.is_none() && running {
-                    kit::linear_busy(ui, b, t.primary, t.secondary_container);
+                    kit::linear_busy(ui, b, t.primary, t.progress_track);
                 } else {
-                    kit::progress(ui, b, bar as f32, t.primary, t.secondary_container);
+                    kit::progress(ui, b, bar as f32, t.primary, t.progress_track);
                 }
                 if let Some(e) = &error {
                     let g = kit::layout(ui, e, kit::Type::BodyMedium.font(), t.error, w - 32.0, 0);
@@ -1131,10 +1143,11 @@ impl Progress {
                     kit::from_start(x0 + dir * (bw + 8.0), foot.min.y + 16.0, bw, 48.0),
                     egui::Id::unique(("progress-phone-pause", item.id)),
                     crate::i18n::t(pause_label),
+                    // Resume starts the download again: green; Pause tonal.
                     if resumes {
                         kit::Style::Go
                     } else {
-                        kit::Style::Filled
+                        kit::Style::Tonal
                     },
                     kind != ButtonKind::Disabled,
                     false,
@@ -1653,7 +1666,7 @@ impl Progress {
             44.0,
             &crate::i18n::ltr(item.file_address().as_str()),
         );
-        let (figures, explained) = self.figures(item, snap, frac);
+        let (figures, explained) = self.figures(item, snap, frac, false);
         // Where each row sits on the page: its baseline and its value's column.
         const AT: [(f32, f32); 6] = [
             (61.0, 102.0),
@@ -1751,7 +1764,12 @@ impl Progress {
         item: &Item,
         snap: Option<&Snapshot>,
         frac: Option<f64>,
+        phone: bool,
     ) -> (Vec<(&'static str, String)>, bool) {
+        // The desktop's window writes sizes and speeds with three decimals and IDM's
+        // "( 75.66 % )"; a phone writes them as its list does ("40.00 MB", "30.27 MB · 75.7 %",
+        // "487 KB/s", "1 h 6 min"; #2481, #2466).
+        let size3 = if phone { model::size } else { size3 };
         let web_page = item.got_web_page();
         // A failure that takes a paragraph to explain: the reason under "Error", in the rows of
         // the sizes and times, which say nothing then (a site's page, #701; an answer far smaller
@@ -1829,6 +1847,13 @@ impl Progress {
                 match frac {
                     // No size: only how much has come, no 0 % that never moves.
                     None => size3(item.downloaded),
+                    // A phone: its share without IDM's parentheses, two decimals under 10 %
+                    // ("14.70 MB · 0.98 %", #2466).
+                    Some(frac) if phone => format!(
+                        "{} · {}",
+                        crate::i18n::isolate(&size3(item.downloaded)),
+                        crate::i18n::percent(frac, if frac < 0.1 { 2 } else { 1 })
+                    ),
                     Some(frac) if crate::i18n::code() == "en" => {
                         format!("{} ( {:.2} % )", size3(item.downloaded), frac * 100.0) // not translated: English path (IDM's spacing)
                     }
@@ -1843,8 +1868,13 @@ impl Progress {
                 crate::i18n::mark("Transfer rate"),
                 // Every byte in (#736): nothing comes in while the file is checked or joined.
                 if item.status == Status::Downloading && !item.past_last_byte() {
-                    // The limit holding it back beside the speed (#1191).
-                    let rate = model::rate(item.rate());
+                    // The limit holding it back beside the speed (#1191). A phone writes the
+                    // speed as its list and notifications do ("487 KB/s").
+                    let rate = if phone {
+                        model::phone_speed(item.rate())
+                    } else {
+                        model::rate(item.rate())
+                    };
                     match self.limit {
                         Some(limit) => limit.after(&rate),
                         None => rate,
@@ -1853,7 +1883,15 @@ impl Progress {
                     String::new()
                 },
             ),
-            (crate::i18n::mark("Time left"), item.time_left()),
+            (
+                crate::i18n::mark("Time left"),
+                // A phone writes it short ("1 h 6 min", #2466).
+                if phone {
+                    item.seconds_left().map_or(String::new(), model::phone_time)
+                } else {
+                    item.time_left()
+                },
+            ),
             (
                 // i18n: label: whether the server lets a stopped download continue (Yes / No)
                 crate::i18n::mark("Resume capability"),
@@ -1903,7 +1941,13 @@ impl Progress {
             }
         }
 
-        let validated = crate::deferred_rename::validate_name(&self.rename_text);
+        let validated =
+            crate::deferred_rename::validate_name(&self.rename_text).and_then(|n| match &n {
+                Some(name) if crate::deferred_rename::too_long_for(item, name) => {
+                    Err(crate::deferred_rename::RenameError::TooLongForFolder)
+                }
+                _ => Ok(n),
+            });
         let error_reason = if enabled {
             validated.as_ref().err().copied().map(rename_error_message)
         } else {
@@ -1911,6 +1955,10 @@ impl Progress {
         };
         if error_reason.is_some() {
             winui::error_frame(p, edit_rc);
+        }
+        // A name too long for the folder is never saved by the idle auto-save either.
+        if validated.is_err() {
+            self.rename_edited_at = None;
         }
 
         let dirty = match &validated {
@@ -1978,6 +2026,8 @@ fn rename_error_message(err: crate::deferred_rename::RenameError) -> &'static st
         RenameError::TrailingDot => crate::i18n::mark("A file name cannot end with a dot"),
         // i18n: reason shown on the Rename box when the entered name exceeds the length limit
         RenameError::TooLong => crate::i18n::mark("The name is too long"),
+        // i18n: reason shown on the Rename box when the entered name is too long for the download's folder (the system's limit, counting the temporary files saved beside the file while it downloads)
+        RenameError::TooLongForFolder => crate::i18n::mark("The name is too long for this folder"),
         // i18n: reason shown on the Rename box when the entered name has a forbidden character
         RenameError::InvalidChar => {
             crate::i18n::mark("This character is not allowed in a file name")
@@ -2439,6 +2489,17 @@ fn table(
     table_sized(ui, p, o, id, heads, seps, rows, icons, checks, 6)
 }
 
+/// A table cell's display text: file names and paths in column 0 are isolated as left-to-right
+/// runs so leading or trailing punctuation such as `_CON.txt` isn't reordered in right-to-left
+/// layouts (#2197).
+fn table_cell_text(icons: bool, col: usize, cell: &str) -> std::borrow::Cow<'_, str> {
+    if icons && col == 0 {
+        std::borrow::Cow::Owned(crate::i18n::ltr(cell))
+    } else {
+        std::borrow::Cow::Borrowed(cell)
+    }
+}
+
 /// [`table`] showing `shown` rows: it grows down from the same top.
 #[allow(clippy::too_many_arguments)]
 fn table_sized(
@@ -2513,8 +2574,9 @@ fn table_sized(
                 );
                 x += crate::fileicons::INDENT - 4.0;
             }
+            let shown = table_cell_text(icons, c, cell);
             let (rect, cut) =
-                winui::text_fit(&clip, x, top + 12.0, cell, winui::TEXT(), right_of(c));
+                winui::text_fit(&clip, x, top + 12.0, &shown, winui::TEXT(), right_of(c));
             // Cells hold info hashes, folders, trackers, peers: copyable (whole on hover).
             winui::copyable(ui, rect.intersect(body), (id, first + k, c), cell, cut);
         }
@@ -2746,8 +2808,26 @@ fn connections_bg() -> Color32 {
     if own.a() > 0 { own } else { winui::FIELD() }
 }
 
-/// What a connection is doing, in words: the connections table's Info.
-fn conn_info(status: &ConnStatus) -> String {
+/// What a connection is doing, in words: the connections table's Info. `mirror`: the host of
+/// the mirror it fetches from (#1693), None for the download's own address.
+fn conn_info(status: &ConnStatus, mirror: Option<&str>) -> String {
+    match (status, mirror) {
+        (ConnStatus::Connecting, Some(host)) => crate::i18n::fmt(
+            // i18n: a connection's state: connecting to one of the download's mirrors (another server with the same file); {host} is its name
+            crate::i18n::t("Connecting to mirror {host}..."),
+            &[("host", &crate::i18n::ltr(host))],
+        ),
+        (ConnStatus::Receiving, Some(host)) => crate::i18n::fmt(
+            // i18n: a connection's state: receiving data from one of the download's mirrors (another server with the same file); {host} is its name
+            crate::i18n::t("Receiving data from mirror {host}..."),
+            &[("host", &crate::i18n::ltr(host))],
+        ),
+        _ => conn_status(status),
+    }
+}
+
+/// What a connection is doing, in words, wherever it fetches from.
+fn conn_status(status: &ConnStatus) -> String {
     match status {
         ConnStatus::Connecting => crate::i18n::t("Connecting...").to_owned(),
         ConnStatus::Receiving => crate::i18n::t("Receiving data...").to_owned(),
@@ -2859,7 +2939,12 @@ fn connections(ui: &mut Ui, p: &egui::Painter, o: Pos2, snap: Option<&Snapshot>)
             &size3(c.downloaded),
             winui::TEXT(),
         );
-        let info = conn_info(&c.status);
+        // A connection to one of its mirrors (#1693) says which.
+        let mirror = c
+            .mirror
+            .and_then(|i| snap.and_then(|s| s.mirrors.get(i)))
+            .map(mdm_engine::MirrorView::place);
+        let info = conn_info(&c.status, mirror.as_deref());
         // The Info column ends at the scrollbar.
         let (rect, cut) = winui::text_fit(
             &clip,
@@ -2901,6 +2986,20 @@ fn spoken_name(caption: &str, value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #1693: a connection to a mirror says which, while it connects and receives; any other
+    /// state reads as it always did.
+    #[test]
+    fn a_connection_to_a_mirror_says_which() {
+        let on = |s: &ConnStatus| conn_info(s, Some("mirror.test:8080"));
+        assert!(on(&ConnStatus::Receiving).contains("mirror.test:8080"));
+        assert!(on(&ConnStatus::Connecting).contains("mirror.test:8080"));
+        assert_eq!(on(&ConnStatus::Finished), "");
+        assert_eq!(
+            conn_info(&ConnStatus::Receiving, None),
+            crate::i18n::t("Receiving data...")
+        );
+    }
 
     /// The name a row is said with: caption, then value, and the value's own `&` doubled so that
     /// `winui::expose` (which reads `&&` as one `&`) says the address whole.
@@ -3188,6 +3287,54 @@ mod tests {
         p.tab = Tab::Completion;
         assert_eq!(p.status_drop(), RENAME_DROP);
     }
+
+    #[test]
+    fn file_table_cells_keep_left_to_right_order_in_rtl() {
+        fn shown_rtl(text: &str) -> String {
+            use unicode_bidi::{BidiInfo, Level};
+            let info = BidiInfo::new(text, Some(Level::rtl()));
+            let para = &info.paragraphs[0];
+            info.reorder_line(para, para.range.clone())
+                .chars()
+                .filter(|c| !matches!(*c, '\u{2066}'..='\u{2069}'))
+                .collect()
+        }
+
+        assert_eq!(shown_rtl("_CON.txt"), "CON.txt_");
+
+        let isolated = table_cell_text(true, 0, "_CON.txt");
+        assert_eq!(isolated.as_ref(), "\u{2066}_CON.txt\u{2069}");
+        assert_eq!(shown_rtl(&isolated), "_CON.txt");
+
+        for case in [
+            "_file_.bin",
+            "What_ Why_.txt",
+            r"Season 1\x_y\f.bin",
+            "123_456.txt",
+            "(1) name.mkv",
+        ] {
+            let shown = table_cell_text(true, 0, case);
+            assert_eq!(shown_rtl(&shown), case, "{case:?}");
+        }
+
+        let arabic = shown_rtl(&table_cell_text(true, 0, "_ملف.txt"));
+        assert!(
+            arabic.starts_with('_') && arabic.ends_with(".txt"),
+            "{arabic:?}"
+        );
+
+        let cut = table_cell_text(true, 0, "_CON_long.txt")
+            .chars()
+            .take(5)
+            .collect::<String>()
+            + "...";
+        assert_eq!(shown_rtl(&cut), "_CON...");
+
+        let size_cell = table_cell_text(true, 1, "1.2 MB");
+        assert!(matches!(size_cell, std::borrow::Cow::Borrowed("1.2 MB")));
+        let plain_cell = table_cell_text(false, 0, "_CON.txt");
+        assert!(matches!(plain_cell, std::borrow::Cow::Borrowed("_CON.txt")));
+    }
 }
 
 #[cfg(test)]
@@ -3344,9 +3491,10 @@ mod glide_tests {
         assert_eq!(d.rate, 0.0, "still: the app's own pace");
     }
 
-    /// The window is drawn as often as its bar moves a pixel, 25 times a second at most (12.5
-    /// while the main window is shown); a bar that moves less than a pixel between the app's own
-    /// frames asks for none.
+    /// The window is drawn as often as its bar moves a pixel, 25 times a second at most, while
+    /// the main window is hidden in the notification area; a bar that moves less than a pixel
+    /// between the app's own frames asks for none, and none is asked while the main window isn't
+    /// hidden (#2450: each one drew the main window too).
     #[test]
     fn frames_come_as_often_as_the_bar_moves_a_pixel() {
         use std::time::Duration;
@@ -3357,14 +3505,12 @@ mod glide_tests {
             glide_frame(10.0 * mb, total, 1.0, false),
             Some(Duration::from_millis(40))
         );
-        assert_eq!(
-            glide_frame(10.0 * mb, total, 1.0, true),
-            Some(Duration::from_millis(80))
-        );
+        // The main window shown: the app's own frames, whatever the pace.
+        assert_eq!(glide_frame(10.0 * mb, total, 1.0, true), None);
+        assert_eq!(glide_frame(2.0 * mb, total, 1.0, true), None);
         // At 2 MB/s: 10 pixels a second (15 at 150 %).
         let every = glide_frame(2.0 * mb, total, 1.0, false).unwrap();
         assert!((every.as_secs_f64() - 1.0 / (0.02 * 511.0)).abs() < 1e-3);
-        assert_eq!(glide_frame(2.0 * mb, total, 1.0, true), Some(every));
         let every = glide_frame(2.0 * mb, total, 1.5, false).unwrap();
         assert!((every.as_secs_f64() - 1.0 / (0.03 * 511.0)).abs() < 1e-3);
         // At 0.5 MB/s: 2.6 pixels a second, the app's 4 frames do.
