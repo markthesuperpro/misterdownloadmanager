@@ -1,5 +1,3 @@
-/* exported Downloads */
-
 // The popup's Downloads tab (#1496): MDM's newest downloads, live while the popup is open, each
 // with the system's icon for its file type, what it is doing, and what can be done with it.
 // background.js gets the list (this computer's MDM through its helper, or another MDM's remote

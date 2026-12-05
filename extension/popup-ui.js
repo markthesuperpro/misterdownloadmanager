@@ -1,6 +1,3 @@
-/* exported statusOf, actionsOf, actWhyText, setName, roving,
-   showMenu, confirmAsk, sayBriefly, copyText, installNote */
-
 // The toolbar popup's shared pieces (#1496), for popup.js and popup-downloads.js: its icons
 // (drawn for MDM, one stroke weight, no icon font), sizes, speeds and times in the browser's
 // language, a download's status line and the buttons it has, a menu, a confirmation, moving

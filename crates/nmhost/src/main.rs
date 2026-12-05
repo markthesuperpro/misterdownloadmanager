@@ -96,7 +96,8 @@ struct Message {
     /// The web page the download was started from, whole (#607; `mdm_ipc::Command::page_url`).
     page_url: Option<String>,
     cookies: Option<String>,
-    /// The same cookies with their domains and flags (`mdm_ipc::Command::cookie_jar`); an older
+    /// The browser's cookies with their domains and flags (`mdm_ipc::Command::cookie_jar`): a
+    /// video's, or a file's for every host its download went through (#1540); an older
     /// extension sends none.
     cookie_jar: Vec<mdm_ipc::BrowserCookie>,
     user_agent: Option<String>,
@@ -559,7 +560,7 @@ fn answer(m: Message, rules: &mdm_ipc::capture::CaptureRules) -> Reply {
     if let Some(cmd) = panel_cmd {
         return delivered(&cmd);
     }
-    if !downloadable(&m.url) {
+    if !downloadable(&m.url) && !(m.explicit && is_magnet(&m.url)) {
         return Reply::failed("refused", "not an http(s) or ftp(s) URL");
     }
     if let Err(why) = verdict(&m, rules) {
@@ -1932,6 +1933,12 @@ fn downloadable(url: &str) -> bool {
         .any(|k| scheme.eq_ignore_ascii_case(k))
 }
 
+/// A magnet link (`magnet:?...`), accepted only on an explicit user request (#2025).
+fn is_magnet(url: &str) -> bool {
+    url.get(..8)
+        .is_some_and(|s| s.eq_ignore_ascii_case("magnet:?"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2071,6 +2078,23 @@ mod tests {
         assert!(downloadable("https://x.org/a.zip") && downloadable("FTP://x.org/a.iso"));
         assert!(downloadable("ftps://x/a") && downloadable("ftpes://x/a"));
         assert!(!downloadable("file:///C:/a") && !downloadable("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn magnet_links_require_explicit_request() {
+        let magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567&dn=x";
+        assert!(is_magnet(magnet));
+        assert!(is_magnet("MAGNET:?xt=urn:btih:abc"));
+        assert!(!is_magnet("magnet:") && !is_magnet("magnet:abc"));
+        assert!(!is_magnet("https://x.org/a.torrent") && !is_magnet(""));
+        assert!(!downloadable(magnet));
+        let rules = mdm_ipc::capture::CaptureRules::default();
+        let implicit = Message {
+            url: magnet.into(),
+            ..Default::default()
+        };
+        let r = answer(implicit, &rules);
+        assert!(!r.ok && r.why == Some("refused"));
     }
 
     #[test]
@@ -3233,6 +3257,47 @@ mod tests {
         let c = to_command(old);
         assert!(c.cookie_jar.is_empty());
         assert!(!serde_json::to_string(&c).unwrap().contains("cookie_jar"));
+    }
+
+    /// #1540: a file's hand-off with the cookies of each host its download went through in the
+    /// browser (the link's, the redirect's, where it ended; a partitioned one with its
+    /// `partitionKey`, which the app doesn't need): all reach the app with their domains, with
+    /// where it ended.
+    #[test]
+    fn a_files_cookies_for_each_host_reach_the_app() {
+        let m: Message = serde_json::from_str(
+            r#"{"url":"https://site.test/get?id=1","finalUrl":"https://files.cdn.test/f/a.zip","cookies":"sid=1","filename":"a.zip",
+              "cookieJar":[{"name":"sid","value":"1","domain":"site.test","hostOnly":true,"path":"/","secure":true},
+                           {"name":"gate","value":"2","domain":".cdn.test","hostOnly":false,"path":"/","secure":true},
+                           {"name":"part","value":"3","domain":"files.cdn.test","hostOnly":true,"path":"/f","secure":true,"partitionKey":{"topLevelSite":"https://site.test"}}]}"#,
+        )
+        .unwrap();
+        let c = to_command(m);
+        assert_eq!(
+            c.final_url.as_deref(),
+            Some("https://files.cdn.test/f/a.zip")
+        );
+        assert_eq!(c.cookies.as_deref(), Some("sid=1"));
+        let hosts: Vec<_> = c
+            .cookie_jar
+            .iter()
+            .map(|k| {
+                (
+                    k.name.as_str(),
+                    k.domain.as_str(),
+                    k.host_only,
+                    k.path.as_str(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            hosts,
+            [
+                ("sid", "site.test", true, "/"),
+                ("gate", ".cdn.test", false, "/"),
+                ("part", "files.cdn.test", true, "/f"),
+            ]
+        );
     }
 
     #[test]

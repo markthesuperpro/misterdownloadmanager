@@ -65,6 +65,42 @@ pub struct Progress {
     pub recording: bool,
 }
 
+/// What a video download does now ([`Progress::stage`], #2201): what a status line names while
+/// the bytes alone say nothing (none yet, or all of them in).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// yt-dlp reads the page (or the look-up it was chosen from is waited for) and starts: no
+    /// byte can come yet.
+    GettingVideo,
+    /// The streams come down.
+    Downloading,
+    /// Every stream is in: their file being joined into one (`Progress::merging`).
+    Merging,
+    /// Every byte is in, nothing to join: yt-dlp's last steps (the file remade or moved into
+    /// place, its metadata, cover and subtitles).
+    Finishing,
+}
+
+impl Progress {
+    /// What the run does now, from what it has said so far (meaningful while it runs).
+    pub fn stage(&self) -> Stage {
+        if self.merging.is_some() {
+            return Stage::Merging;
+        }
+        let begun = self.downloaded > 0 || self.recorded > 0 || self.recording;
+        if !begun && self.engine.is_none() {
+            return Stage::GettingVideo;
+        }
+        match self.total {
+            // A live recording has no end to reach.
+            Some(t) if t > 0 && self.downloaded >= t && self.recorded == 0 && !self.recording => {
+                Stage::Finishing
+            }
+            _ => Stage::Downloading,
+        }
+    }
+}
+
 /// What a live stream's download does now ([`VideoJob::live_state`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LiveState {
@@ -323,6 +359,33 @@ fn chapter_args(chapters: bool, ffmpeg: bool, converted: bool) -> Vec<String> {
     }
 }
 
+/// yt-dlp's post-processors that rewrite the whole video before its `Metadata` one puts the
+/// chapters in: the merge of the streams, the subtitles put into it, and the fix-ups the engine's
+/// streams get (`--fixup force`: HLS pieces' MPEG-TS in an MP4, a DASH M4A sound).
+const BEFORE_CHAPTERS: [&str; 4] = ["Merger", "EmbedSubtitle", "FixupM3u8", "FixupM4a"];
+
+/// Each of yt-dlp's ffmpeg passes over a video writes it whole, then moves its index to the
+/// front (`-movflags +faststart`, so a player can start before the end), which ffmpeg does by
+/// writing the whole file once more. When the chapters go in (`--embed-chapters` on a page that
+/// lists `chapters`: yt-dlp's `Metadata` pass then always runs, after the others), only that
+/// last pass needs to: the passes before it ([`BEFORE_CHAPTERS`]) skip the move (the last
+/// `-movflags` given counts), and the finished file comes out as before, its index in front.
+/// A large video with chapters is written a quarter less after its streams are in (#2098).
+fn faststart_once_args(ours: &[String], chapters: usize) -> Vec<String> {
+    if chapters == 0 || !ours.iter().any(|a| a == "--embed-chapters") {
+        return Vec::new();
+    }
+    BEFORE_CHAPTERS
+        .iter()
+        .flat_map(|pp| {
+            [
+                "--ppa".into(),
+                format!("{pp}+ffmpeg_o:-movflags -faststart"),
+            ]
+        })
+        .collect()
+}
+
 /// The bytes a chapter's title may take in its file's name (`.{room}B` in the template): what
 /// the system's limits (a name's, a whole path's: `Limits::here`, as #1107) leave after the
 /// folder, the stem, the number (` - 000`: a hundred chapters or more), the extension (up to
@@ -567,6 +630,15 @@ impl InfoSlot {
 
     pub fn pending(&self) -> bool {
         matches!(*self.info(), Info::Pending)
+    }
+
+    /// yt-dlp's answer, when it is there (none while pending, failed or let go): what else the
+    /// window shows of the video (its thumbnail) is read from it, without waiting.
+    pub fn json(&self) -> Option<Arc<Vec<u8>>> {
+        match &*self.info() {
+            Info::Ready(json, _) => Some(json.clone()),
+            _ => None,
+        }
     }
 
     /// How many hold this look-up (the menu's, the download chosen from it): a check that a
@@ -2856,7 +2928,15 @@ fn attempt(
     let failed = |error: String, rerouted: bool| Attempt::Failed { error, rerouted };
     cookies.droppable.set(false);
     let page = match preloaded.and_then(|p| preloaded_page(p, progress)) {
-        Some(page) => Ok(page),
+        Some(page) => {
+            tracing::info!("a video download starts from the look-up it was chosen from");
+            note(
+                progress,
+                "Started from the look-up it was chosen from, without reading the page again"
+                    .into(),
+            );
+            Ok(page)
+        }
         // Stopped while waiting for it: nothing more to do.
         None if progress.lock().unwrap().state == State::Stopped => return Attempt::Stopped,
         None => look_up(exe, url, &cookies.args(browser)),
@@ -2978,6 +3058,15 @@ fn attempt(
         LiveRun { args }
     });
     let ours: &[String] = live.as_ref().map_or(ours, |r| &r.args);
+    // The index moved to the front once, by the last pass (a live run puts no chapters in).
+    let once = faststart_once_args(ours, chapters_count);
+    let with_once: Vec<String>;
+    let ours: &[String] = if once.is_empty() {
+        ours
+    } else {
+        with_once = [ours, &once[..]].concat();
+        &with_once
+    };
     let mut meter = Meter::new(expected);
     // The streams are in place: what yt-dlp says of them isn't the download's progress. Nor is
     // it a part's: its ffmpeg says nothing until the end, what it reads is the progress.
@@ -4151,6 +4240,40 @@ impl VideoJob {
 mod tests {
     use super::*;
 
+    /// #2201: the stages a status line names, from what a run said.
+    #[test]
+    fn stages_follow_what_the_run_said() {
+        let mut p = Progress {
+            state: State::Running,
+            downloaded: 0,
+            total: Some(1000),
+            speed: 0.0,
+            events: Vec::new(),
+            side_files: Vec::new(),
+            sub_problems: Vec::new(),
+            engine: None,
+            helper: None,
+            merging: None,
+            merge_failed: None,
+            chapter_files: Vec::new(),
+            recorded: 0,
+            recording: false,
+        };
+        // Its size known from the look-up, not a byte yet: the page is still being read.
+        assert_eq!(p.stage(), Stage::GettingVideo);
+        p.downloaded = 10;
+        assert_eq!(p.stage(), Stage::Downloading);
+        p.downloaded = 1000;
+        assert_eq!(p.stage(), Stage::Finishing);
+        p.merging = Some(Some(0.5));
+        assert_eq!(p.stage(), Stage::Merging);
+        // A live recording that has opened its file records, whatever it has written.
+        p.merging = None;
+        p.downloaded = 0;
+        p.recording = true;
+        assert_eq!(p.stage(), Stage::Downloading);
+    }
+
     /// A video download's files that "overwrite" (a duplicate added again) removes: exactly what
     /// yt-dlp leaves for its stem, the finished file and subtitles only with `outputs`; never a
     /// file merely named alike, another stem's, or MDM's own part files.
@@ -4859,6 +4982,33 @@ mod tests {
         assert!(chapter_args(false, true, false).is_empty());
         assert!(chapter_args(true, false, false).is_empty());
         assert!(chapter_args(true, true, true).is_empty());
+    }
+
+    /// The index moved to the front once (faststart, #2098): with chapters to put in, the passes
+    /// before yt-dlp's `Metadata` one skip it, each its own `--ppa`, the last one (`Metadata`)
+    /// keeps it. Without chapters, or without `--embed-chapters` (a live run, a conversion, the
+    /// option off), every pass stays as yt-dlp runs it.
+    #[test]
+    fn the_index_moves_once_when_chapters_go_in() {
+        let ours: Vec<String> = ["-f", "137+140", "--embed-chapters", "--embed-subs"]
+            .map(String::from)
+            .to_vec();
+        let args = faststart_once_args(&ours, 6);
+        assert_eq!(args.len(), 2 * BEFORE_CHAPTERS.len());
+        for pair in args.chunks(2) {
+            assert_eq!(pair[0], "--ppa");
+            assert!(
+                pair[1].ends_with("+ffmpeg_o:-movflags -faststart"),
+                "{pair:?}"
+            );
+        }
+        assert!(args.contains(&"Merger+ffmpeg_o:-movflags -faststart".to_owned()));
+        assert!(args.contains(&"EmbedSubtitle+ffmpeg_o:-movflags -faststart".to_owned()));
+        assert!(!args.iter().any(|a| a.starts_with("Metadata")));
+        assert!(faststart_once_args(&ours, 0).is_empty());
+        let (live, _) = live_args(&ours);
+        assert!(faststart_once_args(&live, 6).is_empty());
+        assert!(faststart_once_args(&ours[..2], 6).is_empty());
     }
 
     /// Split into chapters: `--split-chapters` and `-o chapter:...` with ffmpeg;
