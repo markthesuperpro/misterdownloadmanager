@@ -2287,6 +2287,57 @@ pub fn window_system() -> &'static WindowSystem {
     })
 }
 
+/// Whether no program can run from `dir` because its drive is mounted `noexec` (selfcheck.rs, the
+/// helpers' folder, #2544): then yt-dlp and ffmpeg downloaded there don't start. None when the
+/// system can't tell.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[allow(unsafe_code)]
+pub fn mounted_noexec(dir: &std::path::Path) -> Option<bool> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(dir.as_os_str().as_bytes()).ok()?;
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: a plain C struct, all zeros a valid value; statvfs fills it for the
+        // NUL-terminated path and reads nothing else.
+        let mut st: libc::statvfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statvfs(path.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        Some(st.f_flag & libc::ST_NOEXEC != 0)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        // SAFETY: as above, with statfs (macOS's statvfs has no noexec flag).
+        let mut st: libc::statfs = unsafe { std::mem::zeroed() };
+        if unsafe { libc::statfs(path.as_ptr(), &mut st) } != 0 {
+            return None;
+        }
+        Some(st.f_flags & libc::MNT_NOEXEC as u32 != 0)
+    }
+}
+
+/// `--self-check` (selfcheck.rs, #2544): the libraries the window system MDM would choose here
+/// lacks (each by its usual name), as [`window_system`] decides, but connecting to no display and
+/// without View → Window system's saved choice (the settings aren't read): `MDM_WAYLAND`, else X11
+/// where both are there, Wayland's when X11's libraries are missing. None without a display
+/// session (a server: `--headless` needs no window).
+#[cfg(target_os = "linux")]
+pub fn window_libraries_missing() -> Option<Vec<&'static str>> {
+    let set = |name: &str| std::env::var_os(name).is_some_and(|v| !v.is_empty());
+    let (wayland, x11) = (set("WAYLAND_DISPLAY"), set("DISPLAY"));
+    if !wayland && !x11 {
+        return None;
+    }
+    let ws = choose_window_system(
+        wayland,
+        x11,
+        Pick::of(std::env::var_os("MDM_WAYLAND").as_deref(), None),
+        || X11Fit::Unscaled,
+        |lib| lib.names.iter().any(|n| loads(n)),
+    );
+    Some(ws.missing.iter().map(|l| l.names[0]).collect())
+}
+
 /// How X11's windows would look here (#624): looked after by the desktop (a settings daemon owns
 /// XSETTINGS on the X server, or the desktop is one that starts one with XWayland,
 /// `desktop_looks_after_x11`), else scaled when a Wayland screen has a scale above 1
@@ -3983,6 +4034,14 @@ pub fn dump_now() -> bool {
     })
 }
 
+/// The computer's sleep and wake for crash.rs's freeze watchdog (win32.rs has Windows' power
+/// notifications). Not asked for here: Linux's and macOS's monotonic clocks stop while the
+/// computer sleeps and their wall clocks don't, so the watchdog sees every sleep by its clocks,
+/// and a sleep that cuts a report short by the same clocks, after it.
+pub fn watch_power(_power: fn(bool)) -> bool {
+    false
+}
+
 /// This thread's id as the dump knows it: the tid on Linux; on macOS none (the dump's ids are
 /// Mach port names of the monitor's own; the window thread is found as the main thread).
 #[allow(unsafe_code)]
@@ -4012,6 +4071,14 @@ pub fn thread_usage(tid: u32) -> Option<crate::crash::Usage> {
         faults: Some(majflt),
         pageins: None,
     })
+}
+
+/// The process's pages read back from disk so far, where the window thread's use doesn't carry
+/// them (crash.rs's freeze notes, win32.rs counts Windows' hard faults): None here, as Linux's
+/// use already has the window thread's major faults and macOS's the task's page-ins
+/// ([`thread_usage`]).
+pub fn hard_faults() -> Option<u64> {
+    None
 }
 
 /// The window thread's Mach port (macOS): the dump can't name the thread (`thread_id` is 0), so
@@ -4554,7 +4621,8 @@ fn set_xattr(path: &Path, name: &str, value: &str) {
 }
 
 /// Tests: one extended attribute of `path` (`webmark::assert_marked`): None when it has none of
-/// that name; `Err` when its file system takes none at all (ENOTSUP) or it can't be read.
+/// that name; `Err` when its file system takes none at all (ENOTSUP, said as
+/// `ErrorKind::Unsupported`, so the caller needs no libc) or it can't be read.
 #[cfg(test)]
 #[allow(unsafe_code)]
 pub fn xattr(path: &Path, name: &str) -> std::io::Result<Option<String>> {
@@ -4587,6 +4655,8 @@ pub fn xattr(path: &Path, name: &str) -> std::io::Result<Option<String>> {
         let missing = libc::ENODATA;
         return if e.raw_os_error() == Some(missing) {
             Ok(None)
+        } else if e.raw_os_error() == Some(libc::ENOTSUP) {
+            Err(std::io::Error::new(std::io::ErrorKind::Unsupported, e))
         } else {
             Err(e)
         };
@@ -4611,6 +4681,35 @@ fn ns_app() -> Option<*mut objc2::runtime::AnyObject> {
     // SAFETY: on the main thread (just checked); the class method that gives the application.
     let app: *mut AnyObject = unsafe { msg_send![cls, sharedApplication] };
     (!app.is_null()).then_some(app)
+}
+
+/// macOS: whether the system's appearance is dark now (System Settings → Appearance, Auto
+/// included), from `NSApplication.effectiveAppearance`, which follows it live; `None` off the
+/// main thread or before macOS 10.14. Not the window's: MDM sets the window's own appearance to
+/// its light or dark mode (`theme::apply_mode`), and from then on winit reports that one and
+/// hears no change of the system's, so a switch to Dark Mode went unseen until a restart (#2529).
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_system_dark() -> Option<bool> {
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2::{msg_send, sel};
+    use objc2_foundation::NSString;
+    // SAFETY: on the main thread (`ns_app`); `effectiveAppearance` is asked only where the
+    // application answers it, and gives an NSAppearance, whose `name` is an NSString.
+    unsafe {
+        let app = ns_app()?;
+        let answers: Bool = msg_send![app, respondsToSelector: sel!(effectiveAppearance)];
+        if !answers.as_bool() {
+            return None;
+        }
+        let appearance: *mut AnyObject = msg_send![app, effectiveAppearance];
+        if appearance.is_null() {
+            return None;
+        }
+        let name: *const NSString = msg_send![appearance, name];
+        // NSAppearanceNameDarkAqua, its high-contrast and vibrant variants.
+        Some(name.as_ref()?.to_string().contains("Dark"))
+    }
 }
 
 /// macOS: whether `NSApplication.sharedApplication` is currently the active foreground app with a
@@ -6686,11 +6785,12 @@ mod startup_tests {
 // keyring leaves the secrets in the owner-only settings. macOS: the login keychain's generic
 // passwords (SecItemAdd / SecItemCopyMatching, through security-framework).
 
-// Android: the keystore, exact alarms and wake locks, which the Android app holds (android.rs).
+// Android: the keystore and wake locks, which the Android app holds (android.rs); its exact
+// alarm is set from wake.rs itself (it takes the queue and its start as well).
 #[cfg(target_os = "android")]
 pub use crate::android::{
     default_browser, file_icon, keep_awake, keychain_delete, keychain_list, keychain_probe,
-    keychain_read, keychain_write, thumbnail, wake_at,
+    keychain_read, keychain_write, thumbnail,
 };
 
 #[cfg(target_os = "linux")]
@@ -7456,5 +7556,227 @@ mod fileclip_tests {
         );
         assert_eq!(text, "/home/user/Downloads/a report.pdf\n/tmp/b.zip");
         assert!(super::copied_files(&[std::path::Path::new("relative.zip")]).is_none());
+    }
+}
+
+/// Why MDM can't connect (#2545, netcheck.rs): the outgoing firewalls this computer runs, each
+/// one's name and whether it is known to stop programs' outgoing connections here, read without
+/// root and without changing anything. Linux: OpenSnitch (asks about every program's outgoing
+/// connections), ufw (on, and its default for outgoing connections in /etc/default/ufw),
+/// firewalld (its zones filter incoming connections; outgoing only with rules of its own, which
+/// need root to read) and nftables (its configuration, when readable, with an output chain that
+/// drops). The ruleset in force (`nft list ruleset`, `iptables -S`) needs root: not read.
+#[cfg(target_os = "linux")]
+pub(crate) fn security_products() -> Vec<(String, bool)> {
+    let read = |p: &str| std::fs::read_to_string(p).ok();
+    let mut out = Vec::new();
+    if process_running("opensnitchd") {
+        out.push(("OpenSnitch".to_owned(), true));
+    }
+    if let (Some(conf), Some(defaults)) = (read("/etc/ufw/ufw.conf"), read("/etc/default/ufw"))
+        && let Some(blocks) = crate::netcheck::ufw_blocks_out(&conf, &defaults)
+    {
+        out.push(("ufw".to_owned(), blocks));
+    }
+    if process_running("firewalld") {
+        out.push(("firewalld".to_owned(), false));
+    }
+    if read("/etc/nftables.conf").is_some_and(|c| crate::netcheck::nft_drops_output(&c)) {
+        out.push(("nftables".to_owned(), true));
+    }
+    out
+}
+
+/// Whether a process named `name` runs (its /proc/<pid>/comm, readable by every user).
+#[cfg(target_os = "linux")]
+fn process_running(name: &str) -> bool {
+    let Ok(dir) = std::fs::read_dir("/proc") else {
+        return false;
+    };
+    dir.flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+        })
+        .any(|e| std::fs::read_to_string(e.path().join("comm")).is_ok_and(|c| c.trim_end() == name))
+}
+
+/// macOS: the outgoing firewalls installed (Little Snitch, LuLu), from their apps in
+/// /Applications. macOS's own firewall (System Settings → Network → Firewall) filters incoming
+/// connections only: it never stops MDM's own.
+#[cfg(target_os = "macos")]
+pub(crate) fn security_products() -> Vec<(String, bool)> {
+    [
+        ("/Applications/Little Snitch.app", "Little Snitch"),
+        ("/Applications/LuLu.app", "LuLu"),
+    ]
+    .into_iter()
+    .filter(|(app, _)| Path::new(app).exists())
+    .map(|(_, name)| (name.to_owned(), true))
+    .collect()
+}
+
+/// The connection as NetworkManager describes it (#2577, `crate::metered`): metered when its
+/// `Metered` says yes or guesses yes (a phone's hotspot, a mobile modem, a connection marked so),
+/// and the primary connection's name. None without NetworkManager (on the system bus within 5 s):
+/// nothing counts as metered then.
+#[cfg(target_os = "linux")]
+pub fn network_state() -> Option<crate::metered::NetState> {
+    use std::sync::Mutex;
+    use zbus::blocking::{Connection, Proxy};
+    use zbus::zvariant::{OwnedObjectPath, OwnedValue};
+    const NM: &str = "org.freedesktop.NetworkManager";
+    // One connection to the system bus, made again only after it failed.
+    static CONN: Mutex<Option<Connection>> = Mutex::new(None);
+    let mut held = CONN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let conn = match held.as_ref() {
+        Some(c) => c.clone(),
+        None => {
+            let c = zbus::blocking::connection::Builder::system()
+                .and_then(|b| b.method_timeout(std::time::Duration::from_secs(5)).build())
+                .ok()?;
+            *held = Some(c.clone());
+            c
+        }
+    };
+    drop(held);
+    let get = |path: &str, iface: &str, name: &str| -> zbus::Result<OwnedValue> {
+        let props: Proxy<'_> = zbus::blocking::proxy::Builder::new(&conn)
+            .destination(NM)?
+            .path(path)?
+            .interface("org.freedesktop.DBus.Properties")?
+            .cache_properties(zbus::proxy::CacheProperties::No)
+            .build()?;
+        props.call("Get", &(iface, name))
+    };
+    let metered = match get("/org/freedesktop/NetworkManager", NM, "Metered") {
+        Ok(v) => u32::try_from(v).unwrap_or(0),
+        Err(e) => {
+            tracing::debug!("metered: no answer from NetworkManager ({e})");
+            if !matches!(e, zbus::Error::MethodError(..)) {
+                *CONN
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            }
+            return None;
+        }
+    };
+    let network = get("/org/freedesktop/NetworkManager", NM, "PrimaryConnection")
+        .ok()
+        .and_then(|v| OwnedObjectPath::try_from(v).ok())
+        .filter(|p| p.as_str() != "/")
+        .and_then(|p| {
+            get(
+                p.as_str(),
+                "org.freedesktop.NetworkManager.Connection.Active",
+                "Id",
+            )
+            .ok()
+        })
+        .and_then(|v| String::try_from(v).ok())
+        .unwrap_or_default();
+    // NMMetered: 1 yes, 3 guessed yes (0 unknown, 2 no, 4 guessed no).
+    Some(crate::metered::NetState {
+        metered: matches!(metered, 1 | 3),
+        network,
+    })
+}
+
+/// Windows 7's missing `AddDllDirectory` (win32.rs): not needed here, nothing is missing.
+pub fn dll_directories_missing() -> bool {
+    false
+}
+
+/// win32.rs' `open_held`: opened to read. Nothing here keeps others from changing the file
+/// meanwhile, and nothing needs to: only Windows installs Microsoft's update from it.
+pub fn open_held(path: &std::path::Path) -> std::io::Result<std::fs::File> {
+    std::fs::File::open(path)
+}
+
+/// win32.rs' `processor_times`: the processors' idle time and all their time since the system
+/// started (summed over every processor), for how busy they are: the first frame's watch
+/// (renderer.rs). Linux: `/proc/stat`, in clock ticks.
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(gpu), allow(dead_code))]
+pub fn processor_times() -> Option<(u64, u64)> {
+    proc_stat_times(&std::fs::read_to_string("/proc/stat").ok()?)
+}
+
+/// `/proc/stat`'s first line, `cpu  user nice system idle iowait irq softirq steal guest
+/// guest_nice`: idle (with the time waiting for a disk, when nothing else ran either) and all
+/// (the guests' time is in the user time already).
+#[cfg(any(target_os = "linux", test))]
+fn proc_stat_times(stat: &str) -> Option<(u64, u64)> {
+    let mut fields = stat.lines().next()?.split_whitespace();
+    if fields.next()? != "cpu" {
+        return None;
+    }
+    let ticks = fields
+        .take(8)
+        .map(|f| f.parse::<u64>().ok())
+        .collect::<Option<Vec<_>>>()?;
+    let idle = ticks.get(3)? + ticks.get(4).copied().unwrap_or(0);
+    Some((idle, ticks.iter().sum()))
+}
+
+/// macOS: the host's processor load (Mach's `host_statistics`), in clock ticks.
+#[cfg(target_os = "macos")]
+// libc marks its Mach calls deprecated in favour of the mach2 crate; they are the system's own.
+#[allow(unsafe_code, deprecated)]
+#[cfg_attr(not(gpu), allow(dead_code))]
+pub fn processor_times() -> Option<(u64, u64)> {
+    use std::sync::OnceLock;
+    // The host's port, asked once: each `mach_host_self` adds a reference to it.
+    static HOST: OnceLock<libc::mach_port_t> = OnceLock::new();
+    // SAFETY: no arguments; it returns a port name (0 when it fails, which the call below
+    // refuses).
+    let host = *HOST.get_or_init(|| unsafe { libc::mach_host_self() });
+    let mut info = libc::host_cpu_load_info {
+        cpu_ticks: [0; libc::CPU_STATE_MAX as usize],
+    };
+    let mut count = libc::HOST_CPU_LOAD_INFO_COUNT;
+    // SAFETY: `info` holds HOST_CPU_LOAD_INFO_COUNT integers, as `count` tells the call.
+    let r = unsafe {
+        libc::host_statistics(
+            host,
+            libc::HOST_CPU_LOAD_INFO,
+            (&raw mut info).cast(),
+            &mut count,
+        )
+    };
+    if r != libc::KERN_SUCCESS {
+        return None;
+    }
+    let ticks = info.cpu_ticks.map(u64::from);
+    Some((ticks[libc::CPU_STATE_IDLE as usize], ticks.iter().sum()))
+}
+
+/// Elsewhere (the BSDs) nothing draws through wgpu, so no start is watched.
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+#[allow(dead_code)]
+pub fn processor_times() -> Option<(u64, u64)> {
+    None
+}
+
+#[cfg(test)]
+mod processor_tests {
+    use super::proc_stat_times;
+
+    #[test]
+    fn proc_stat_reads_idle_and_all() {
+        // A 4.x kernel's line: user nice system idle iowait irq softirq steal guest guest_nice.
+        let stat = "cpu  100 5 50 800 20 3 2 0 40 0\ncpu0 50 2 25 400 10 1 1 0 20 0\nintr 1 2";
+        // Idle with the disk's wait; the guests' 40 aren't counted twice.
+        assert_eq!(proc_stat_times(stat), Some((820, 980)));
+        // An old kernel's four fields.
+        assert_eq!(proc_stat_times("cpu 1 2 3 4"), Some((4, 10)));
+        assert_eq!(proc_stat_times("cpu0 1 2 3 4"), None);
+        assert_eq!(proc_stat_times("cpu 1 2 x 4"), None);
+        assert_eq!(proc_stat_times("cpu 1 2"), None);
+        assert_eq!(proc_stat_times(""), None);
     }
 }

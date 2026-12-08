@@ -38,6 +38,13 @@ pub fn run_detached_with_fallback(
 /// and Linux, until it exits on macOS).
 pub fn open(target: impl AsRef<OsStr>) {
     let target = target.as_ref().to_owned();
+    if crate::hands_off() {
+        tracing::info!(
+            "open (off-screen or a test, not opened): {}",
+            target.to_string_lossy()
+        );
+        return;
+    }
     spawn("launch", move || {
         // Android: an address to its browser, a folder to its Downloads, a file to its app.
         #[cfg(target_os = "android")]
@@ -66,7 +73,7 @@ pub fn open(target: impl AsRef<OsStr>) {
 /// (#743, #1170), as the launcher itself can.
 pub fn open_folder(dir: std::path::PathBuf) {
     open_folder_with(dir, |d| {
-        if !crate::offscreen() {
+        if !crate::hands_off() {
             let _ = open::that_detached(d);
         }
     });
@@ -86,8 +93,8 @@ fn open_folder_with(
 /// Never in an off-screen test run (MDM_OFFSCREEN), whose clicks come from scripts, not from a
 /// person at the browser: its log says what would have opened.
 pub fn open_page(url: &str) {
-    if crate::offscreen() {
-        tracing::info!("open in the browser (off-screen, not opened): {url}");
+    if crate::hands_off() {
+        tracing::info!("open in the browser (off-screen or a test, not opened): {url}");
     } else {
         open(url);
     }
@@ -426,7 +433,9 @@ mod tests {
     fn output_within_reads_the_output_and_gives_up_on_a_hang() {
         let dir = temp("output");
         let say = script(&dir, "say", "echo blue");
-        let out = output_within(&mut sh(&say), Duration::from_secs(5)).unwrap();
+        // Waited for as long as anything comes on a slow runner: a program that ends isn't
+        // judged by its time (5 s was too short for 7-Zip at Idle priority on a busy machine).
+        let out = output_within(&mut sh(&say), STUCK).unwrap();
         assert!(out.status.success());
         assert_eq!(String::from_utf8_lossy(&out.stdout).trim(), "blue");
         // A program that runs for an hour: given up on (ended) long before. Any bound far under
