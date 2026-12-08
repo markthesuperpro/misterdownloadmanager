@@ -118,23 +118,23 @@ jobs:
           fi
 
           # The Android screenshot script had overlapping fork/upstream changes. Its reviewed
-# combination is committed on fork main; use it only for this exact upstream blob. A later
-# upstream revision must be reconciled manually rather than silently discarding new changes.
-if git ls-files -u -- tools/shots/android.sh | grep -q .; then
-  upstream_android_blob="$(git rev-parse "$upstream:tools/shots/android.sh")"
-  expected_upstream_android_blob="bb4eb0a4a93fa866c2d20d3a21c58083f834e3d1"
+          # combination is committed on fork main; use it only for this exact upstream blob. A later
+          # upstream revision must be reconciled manually rather than silently discarding new changes.
+          if git ls-files -u -- tools/shots/android.sh | grep -q .; then
+            upstream_android_blob="$(git rev-parse "$upstream:tools/shots/android.sh")"
+            expected_upstream_android_blob="bb4eb0a4a93fa866c2d20d3a21c58083f834e3d1"
 
-  if [ "$upstream_android_blob" != "$expected_upstream_android_blob" ]; then
-    echo "::error::tools/shots/android.sh changed upstream; review and reconcile it before syncing."
-    exit 1
-  fi
+            if [ "$upstream_android_blob" != "$expected_upstream_android_blob" ]; then
+              echo "::error::tools/shots/android.sh changed upstream; review and reconcile it before syncing."
+              exit 1
+            fi
 
-  git checkout --ours -- tools/shots/android.sh
-  git add tools/shots/android.sh
-  echo "Applied the reviewed Android screenshot-script merge."
-fi
+            git checkout --ours -- tools/shots/android.sh
+            git add tools/shots/android.sh
+            echo "Applied the reviewed Android screenshot-script merge."
+          fi
 
-# Stop if conflicts remain outside the exclusions.
+          # Stop if conflicts remain outside the exclusions.
           unresolved="$(git diff --name-only --diff-filter=U)"
 
           if [ -n "$unresolved" ]; then
