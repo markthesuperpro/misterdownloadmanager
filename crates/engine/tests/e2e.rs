@@ -2,7 +2,7 @@
 //! byte for byte against the generator.
 
 use mdm_engine::cookies::CookieJar;
-use mdm_engine::{Destination, Download, Options, Request};
+use mdm_engine::{Destination, Download, FileHook, Options, Request};
 use mdm_labserver::{Config, Faults, LabServer, LogEntry, content};
 use std::sync::Arc;
 
@@ -775,6 +775,38 @@ async fn a_slow_connection_on_a_shared_link_is_still_replaced() {
         slow.iter().all(|(ms, ..)| *ms < 20_000),
         "a slow request held its piece (ms, sent, asked): {slow:?}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_file_slow_to_get_ready_keeps_the_one_connection_allowed() {
+    // #2547: a server that sends each connection 1 MiB/s and allows one, and a part file that
+    // takes 4 s to get ready after the first answer (a phone's shared storage took 2 s; here the
+    // hook takes them, on its own thread while the server goes on). The server sent meanwhile
+    // what the first connection then read in a burst: counted from that first read, one
+    // connection "could do" nine times the server's pace, the connection fell under a quarter of
+    // it and was reconnected every 2 s, each time giving the server's one connection up. Once
+    // another download from that server held it, the reconnection was refused (503) and the
+    // download failed, "server busy". Counted from the answer, as the bytes came, it is the
+    // server's pace: nothing is slow, and one answer brings the whole file. One connection asked
+    // for, as the server allows: it has the whole file ahead of it, as the phone's 6 MiB part of
+    // 48 MiB was (a connection with under 2 s of its part left is never shed).
+    let s = server("rate=1M&max_conns=1").await;
+    let opts = Options {
+        max_connections: 1,
+        on_file_created: Some(FileHook::new(|_| {
+            std::thread::sleep(std::time::Duration::from_secs(4))
+        })),
+        ..fast_opts()
+    };
+    let (log, size, shed) = fetch_counting_sheds(&s, "/gen/16M/ready.bin?seed=35", 35, opts).await;
+    assert_eq!(size, 16 << 20);
+    assert_eq!(shed, 0, "the one connection was shed as slow");
+    let served: Vec<_> = log
+        .iter()
+        .filter(|e| e.bytes_sent > 0)
+        .map(|e| (e.range.clone(), e.bytes_sent, e.outcome.clone()))
+        .collect();
+    assert_eq!(served.len(), 1, "the connection was given up: {served:?}");
 }
 
 #[tokio::test]
@@ -2038,6 +2070,68 @@ async fn a_part_without_the_digest_is_refused_once_going_by_it() {
         );
         tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
         assert!(s.log().iter().all(|e| e.if_range.is_none()), "{faults}");
+    }
+}
+
+/// #2730: a CDN whose origins each keep their own copy of a file, under their own dates and
+/// without an ETag (gedown.360safe.com's): a resumed download that meets the other copy compares
+/// its bytes with its own copy's, finds them the same and goes on with both, asking its ranges
+/// without `If-Range` from then on, and the file is whole. It stopped as a changed file before,
+/// on every resume.
+#[tokio::test]
+async fn resume_across_dated_copies_without_an_etag_goes_on_by_their_bytes() {
+    let s = server("rate=1M&etag=none").await;
+    let (_dir, state) = paused(&s, "/gen/8M/browser.rpm?seed=41").await;
+    let saved = mdm_engine::state::ResumeState::load(&state).unwrap();
+    assert!(saved.validators.etag.is_none() && saved.validators.last_modified.is_some());
+    s.set_faults(Faults::parse("rate=1M&etag=none&nodes=2").unwrap());
+    s.clear_log();
+    let out = Download::resume(state.clone(), Default::default(), fast_opts())
+        .unwrap()
+        .wait()
+        .await
+        .expect("the copies have the same bytes");
+    let mut want = vec![0; 8 << 20];
+    content::fill(41, 0, &mut want);
+    assert!(std::fs::read(&out.path).unwrap() == want);
+    tokio::time::timeout(SETTLE, s.settled()).await.unwrap();
+    let log = s.log();
+    // Compared: each copy asked for the same part by its own date.
+    let dates: std::collections::HashSet<_> =
+        log.iter().filter_map(|e| e.if_range.clone()).collect();
+    assert!(dates.len() >= 2, "{dates:?}");
+    // Then the ranges went on without If-Range.
+    assert!(log.iter().any(|e| e.status == 206 && e.if_range.is_none()));
+}
+
+/// ... and a copy whose bytes differ (another version at the same size) still stops it as a
+/// changed file, nothing of it written: never two versions in one file.
+#[tokio::test]
+async fn dated_copies_whose_bytes_differ_stop_the_download() {
+    let s = server("rate=1M&etag=none").await;
+    let (dir, state) = paused(&s, "/gen/8M/browser.rpm?seed=42").await;
+    let part = mdm_engine::naming::part_path(&dir.path().join("browser.rpm"));
+    let before = std::fs::read(&part).unwrap();
+    s.set_faults(Faults::parse("rate=1M&etag=none&nodes=2&node_bytes=1").unwrap());
+    let err = tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        Download::resume(state, Default::default(), fast_opts())
+            .unwrap()
+            .wait(),
+    )
+    .await
+    .expect("it ends")
+    .unwrap_err();
+    assert!(matches!(err, mdm_engine::Error::FileChanged), "{err}");
+    let after = std::fs::read(&part).unwrap();
+    // What the download's own copy sent may be written; nothing of the other copy is.
+    let mut own = vec![0; after.len()];
+    content::fill(42, 0, &mut own);
+    for (i, (a, b)) in after.iter().zip(&before).enumerate() {
+        assert!(
+            a == b || *a == own[i],
+            "byte {i} is neither the old one nor its copy's"
+        );
     }
 }
 
@@ -3903,6 +3997,83 @@ async fn a_spent_one_time_redirect_goes_on_where_the_browser_download_ended() {
     );
 }
 
+/// #2614 (Moddb): the link the browser handed over is a mirror address behind a bot check that
+/// no connection of MDM's passes (the lab's `js_challenge`, which wants its script run), while
+/// the browser's own download of it ended on the file's server (a CDN without the check). The
+/// download goes on there, and so does the look (Download File Info) — as it does for a link
+/// refused with a status (#630). Without the browser's address, the bot check is the end of it
+/// (what 0.5.2 did).
+#[tokio::test]
+async fn a_link_behind_a_bot_check_goes_on_where_the_browser_download_ended() {
+    let s = server("rate=20M").await;
+    let port = s.addr().port();
+    let link = s.url("/gen/2M/mod.zip?seed=2614&js_challenge=600000");
+    let cdn = format!("http://localhost:{port}/gen/2M/mod.zip?seed=2614");
+    let dir = tempfile::tempdir().unwrap();
+    let refused = handed_over(link.clone(), None, dir.path()).await;
+    assert!(
+        matches!(refused, Err(mdm_engine::Error::BotCheck)),
+        "{refused:?}"
+    );
+    let out = handed_over(link.clone(), Some(&cdn), dir.path())
+        .await
+        .expect("the download goes on where the browser's ended");
+    let mut want = vec![0; 2 << 20];
+    content::fill(2614, 0, &mut want);
+    assert!(
+        std::fs::read(&out.path).unwrap() == want,
+        "content mismatch"
+    );
+    assert_eq!(out.path.file_name().unwrap(), "mod.zip");
+    // The look, as Link grabber's and the information window's.
+    let at: url::Url = link.parse().unwrap();
+    let alone = mdm_engine::probe_kept(at.clone(), Default::default(), &fast_opts()).await;
+    assert!(
+        matches!(alone, Err(mdm_engine::Error::BotCheck)),
+        "{alone:?}"
+    );
+    let opts = Options {
+        browser_final: Some(cdn.parse().unwrap()),
+        ..fast_opts()
+    };
+    let (info, _) = mdm_engine::probe_kept(at, Default::default(), &opts)
+        .await
+        .expect("looked at where the browser's download ended");
+    assert_eq!(
+        (info.file_name.as_str(), info.size),
+        ("mod.zip", Some(2 << 20))
+    );
+    tokio::time::timeout(SETTLE, s.settled())
+        .await
+        .expect("every request ends");
+    let log = s.log();
+    // The mirror address never gave a byte; every byte came from the CDN's host, without the
+    // link's cookie (another host) and with the page as Referer.
+    assert!(
+        log.iter()
+            .filter(|e| e
+                .host
+                .as_deref()
+                .is_some_and(|h| h.starts_with("127.0.0.1")))
+            .all(|e| e.outcome == "fault:js_challenge"),
+        "{log:?}"
+    );
+    let served: Vec<_> = log
+        .iter()
+        .filter(|e| e.status == 200 || e.status == 206)
+        .collect();
+    assert!(!served.is_empty());
+    for e in served {
+        assert!(
+            e.host
+                .as_deref()
+                .is_some_and(|h| h.starts_with("localhost")),
+            "{e:?}"
+        );
+        assert_eq!(e.cookie, None, "the link's cookie reached another host");
+    }
+}
+
 /// The span a ranged request asked for (`bytes=a-b`), in bytes.
 fn asked_len(range: &str) -> Option<u64> {
     let (a, b) = range.strip_prefix("bytes=")?.split_once('-')?;
@@ -4335,6 +4506,56 @@ async fn a_link_refused_over_ipv4_downloads_over_ipv6() {
     assert!(log[1..].iter().all(|e| e.peer.is_ipv6()), "{log:?}");
     let said = format!("{host} refused over IPv4, downloading over IPv6");
     assert!(events.contains(&said), "{events:?}");
+}
+
+/// #2591: an iCloud share's download address answers 401 to an address it wasn't made for (its
+/// token bound to the address that asked for it), no login involved. Sent without a login, the
+/// 401 is asked once over the other family, as a signed link's 403 is (#1660), and downloads.
+#[tokio::test]
+async fn a_401_without_a_login_is_asked_over_the_other_family() {
+    let s = on_both_families("rate=20M&refuse_family=6&refuse_family_status=401").await;
+    let host = "bound-to-v4.mdm.test";
+    let (out, events, log) = get_at_host(&s, host, &["::1", "127.0.0.1"]).await;
+    assert_eq!(out.expect("downloads over IPv4").size, 2 << 20, "{log:?}");
+    assert!(log[0].peer.is_ipv6() && log[0].status == 401, "{log:?}");
+    assert!(log[1..].iter().all(|e| e.peer.is_ipv4()), "{log:?}");
+    assert_eq!(log.iter().filter(|e| e.status == 401).count(), 1, "{log:?}");
+    let said = format!("{host} refused over IPv6, downloading over IPv4");
+    assert!(events.contains(&said), "{events:?}");
+}
+
+/// #2591: a 401 to a request that sent a login is the login's answer (wrong, or wanted
+/// elsewhere): it is never asked over the other family, and the download ends with it, so the
+/// login prompt comes as before.
+#[tokio::test]
+async fn a_401_to_a_login_is_never_asked_over_the_other_family() {
+    use reqwest::header::{AUTHORIZATION, HeaderValue};
+    let s = on_both_families("rate=20M&refuse_family=6&refuse_family_status=401").await;
+    let host = "wants-a-login.mdm.test";
+    let dir = tempfile::tempdir().unwrap();
+    let (url, opts) = at_host(&s, host, &["::1", "127.0.0.1"], "/gen/2M/a.bin?seed=2591");
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert(
+        AUTHORIZATION,
+        HeaderValue::from_static("Basic dXNlcjpwYXNz"),
+    );
+    let req = Request {
+        url,
+        headers,
+        dest: Destination::Dir(dir.path().to_owned()),
+    };
+    s.clear_log();
+    let (out, events, log) = ended(Download::start(req, opts), &s).await;
+    assert!(
+        matches!(out, Err(mdm_engine::Error::Status(s)) if s.as_u16() == 401),
+        "{out:?}"
+    );
+    assert_eq!(log.len(), 1, "{log:?}");
+    assert!(log[0].peer.is_ipv6(), "{log:?}");
+    assert!(
+        !events.iter().any(|e| e.contains("refused over")),
+        "{events:?}"
+    );
 }
 
 /// #1660: a 403 that both families get is the link's own (expired, forbidden). Each family is

@@ -64,6 +64,8 @@ import java.net.URLEncoder
  */
 class BrowserActivity : AppCompatActivity(), TabScreen {
     private lateinit var k: Tokens
+    /** What the browser's lists tell this screen when they change (Browser.onChange). */
+    private val onChange: () -> Unit = { refresh() }
     private lateinit var root: FrameLayout
     private lateinit var column: LinearLayout
     private lateinit var address: EditText
@@ -146,7 +148,7 @@ class BrowserActivity : AppCompatActivity(), TabScreen {
             isAppearanceLightNavigationBars = !k.dark
         }
         build()
-        Browser.onChange = { refresh() }
+        Browser.onChange = onChange
         if (BrowserTabs.all().isEmpty()) restoreTabs()
         val asked = intent.getStringExtra(Browser.EXTRA_URL)
         when {
@@ -232,10 +234,15 @@ class BrowserActivity : AppCompatActivity(), TabScreen {
 
     override fun onDestroy() {
         if (::root.isInitialized) {
-            Browser.onChange = null
+            // Only what is still this screen's: a link handed to the browser while it showed a
+            // page (shared to MDM, opened from another app) brings MDM's screen to the front,
+            // which ends this one, and the new browser screen has already shown the link's tab
+            // by the time this one is destroyed. Taking every tab's page away from it here left
+            // the new tab blank (#2613).
+            if (Browser.onChange === onChange) Browser.onChange = null
             for (t in BrowserTabs.all()) {
                 if (t.screen === this) t.screen = null
-                t.detach(applicationContext)
+                t.detach(this, applicationContext)
             }
         }
         super.onDestroy()
@@ -1572,25 +1579,24 @@ class BrowserActivity : AppCompatActivity(), TabScreen {
         }
     }
 
-    /** A page's link to another app (intent:, mailto:, tel:, market:…), never into MDM itself. */
+    /**
+     * A page's link to another app (intent:, mailto:, tel:, market:…), never into MDM itself;
+     * false when no app took it (the tab then goes to an intent: link's web fallback).
+     */
     override fun openOutside(url: String): Boolean {
         try {
             val i = if (url.startsWith("intent:")) Intent.parseUri(url, Intent.URI_INTENT_SCHEME) else Intent(Intent.ACTION_VIEW, Uri.parse(url))
             i.addCategory(Intent.CATEGORY_BROWSABLE)
             i.component = null
             i.selector = null
-            val fallback = i.getStringExtra("browser_fallback_url")
-            try {
-                startActivity(i)
-            } catch (e: ActivityNotFoundException) {
-                if (fallback != null && (fallback.startsWith("https://") || fallback.startsWith("http://"))) {
-                    BrowserTabs.current?.web?.loadUrl(fallback)
-                }
-            }
+            startActivity(i)
+            return true
+        } catch (e: ActivityNotFoundException) {
+            return false
         } catch (e: Exception) {
             Log.w(Browser.TAG, "a link to another app", e)
+            return false
         }
-        return true
     }
 
     override fun fullScreen(view: View?, done: WebChromeClient.CustomViewCallback?) {
