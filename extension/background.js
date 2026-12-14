@@ -150,8 +150,11 @@ async function noteLinksNotice(result) {
 }
 
 // A download (`kind`, one of REMOTE_ADD) for MDM: to the other MDM when one is chosen, else to
-// this computer's. Never throws.
-async function download(kind, message) {
+// this computer's. Never throws. The worker stays up meanwhile (`awake`).
+function download(kind, message) {
+  return awake(sendDownload(kind, message));
+}
+async function sendDownload(kind, message) {
   const prev = await readStatus();
   if (prev && prev.notice) {
     status = { ...prev, notice: "" };
@@ -412,6 +415,7 @@ function hostAsk(message) {
         if (nativePort === port) nativePort = null;
         const why = e ? hostProblem(e) : "not-running";
         for (const r of hostWaiting.splice(0)) r({ ok: false, why });
+        if (awakeWanted && !e) holdAwake();
       });
     }
     let done = false;
@@ -459,6 +463,92 @@ function closeHostPort() {
   } catch {
     // Already gone.
   }
+  // A job that needs the worker kept up holds a port of its own now.
+  if (awakeWanted) holdAwake();
+}
+
+// ---- staying up while there is work (Chrome before 110) ------------------------------------
+
+// Chrome 110 and later keep the service worker running while it works: each call into the
+// browser resets its 30-second idle timer. Chrome and Edge 109 (Windows 7's and 8.1's last, and
+// the forks on it: Supermium, Thorium) stop it 30 seconds after it started, whatever it does:
+// there, neither calls, nor events (an alarm, a message, storage.onChanged), nor an offscreen
+// document's messages count, only an open native messaging port (Chrome 105 and later) or a
+// native message waiting for its answer (measured in Chromium 109). A job that must not be cut
+// halfway (a download handed over, from the browser's event to the app's answer; a request to
+// another MDM; the popup's list) holds a port to the host while it runs. The host then waits for
+// a message that never comes, doing nothing. The port is opened only when the job could reach
+// the 30 seconds: from the moment the worker is AWAKE_AGE old, or once the job has run
+// AWAKE_AFTER; it closes AWAKE_GRACE after the last job ended (the popup's list asks every
+// second). Firefox's background page sleeps when idle too, but each event it gets starts its 30
+// seconds again, and a native message waiting for its answer keeps it (measured in ESR 115): no
+// port there. Safari has none. What must outlast the worker anyway (the rules, the status, the
+// pause, the running count, a tab's media) is in storage; a download the worker didn't answer
+// goes on as the browser's own, so nothing is lost.
+const STARTED = Date.now();
+const AWAKE_AGE = 15000;
+const AWAKE_AFTER = 10000;
+const AWAKE_GRACE = 3000;
+const KEEP_AWAKE = (() => {
+  try {
+    const background = ext.runtime.getManifest().background || {};
+    return Boolean(background.service_worker) && !SAFARI && typeof ext.runtime.connectNative === "function";
+  } catch {
+    return false;
+  }
+})();
+let awakeJobs = 0;
+let awakePort = null;
+let awakeRelease = null;
+// A job asked for the worker to be kept up (it is old enough, or ran long enough).
+let awakeWanted = false;
+
+function holdAwake() {
+  if (awakeRelease) clearTimeout(awakeRelease);
+  awakeRelease = null;
+  if (!awakeJobs) return;
+  awakeWanted = true;
+  // The popup's list holds a port to the host already (hostAsk): that one keeps the worker up.
+  if (awakePort || nativePort) return;
+  try {
+    const port = ext.runtime.connectNative(HOST);
+    awakePort = port;
+    // Gone (no host here, it stopped): the jobs go on without it; the next job tries again.
+    port.onDisconnect.addListener(() => {
+      void ext.runtime.lastError;
+      if (awakePort === port) awakePort = null;
+    });
+  } catch {
+    awakePort = null;
+  }
+}
+
+function releaseAwake() {
+  awakeRelease = null;
+  if (awakeJobs) return;
+  awakeWanted = false;
+  const port = awakePort;
+  awakePort = null;
+  try {
+    if (port) port.disconnect();
+  } catch {
+    // Already gone.
+  }
+}
+
+// `job` (a promise) with the worker kept up until it settles; the same promise's result.
+function awake(job) {
+  if (!KEEP_AWAKE) return job;
+  awakeJobs++;
+  const wait = Math.min(AWAKE_AFTER, Math.max(0, AWAKE_AGE - (Date.now() - STARTED)));
+  // An old worker: the port at once (Chrome 109 may stop it any moment now).
+  const hold = wait ? setTimeout(holdAwake, wait) : (holdAwake(), null);
+  const done = () => {
+    if (hold) clearTimeout(hold);
+    awakeJobs = Math.max(0, awakeJobs - 1);
+    if (!awakeJobs && !awakeRelease && (awakePort || awakeWanted)) awakeRelease = setTimeout(releaseAwake, AWAKE_GRACE);
+  };
+  return Promise.resolve(job).finally(done);
 }
 
 // A download's place in the popup's filters (mdm_ipc::api::recent_filter).
@@ -571,7 +661,10 @@ function watchRecent(now = true) {
   recentTimer = setTimeout(recentTick, now ? 0 : recentPorts.size ? RECENT_EVERY : BADGE_EVERY);
 }
 
-async function recentTick() {
+function recentTick() {
+  return awake(recentRound());
+}
+async function recentRound() {
   recentTimer = null;
   if (recentBusy) return watchRecent(false);
   recentBusy = true;
@@ -680,6 +773,10 @@ function older(a, b) {
 // ---- status: the toolbar button's badge and title, the popup's first line ------------------
 
 let status = null; // {why, app, at, videoLookup}
+// What the toolbar button shows everywhere ({color, text, title, siteToo}, showStatus), and the
+// tabs whose button has values of their own (tab id → address, badgeTab): a site's pause.
+let shown = null;
+const siteBadged = new Map();
 async function readStatus() {
   if (!status) status = (await ext.storage.local.get({ status: { why: null } })).status;
   return status;
@@ -724,16 +821,130 @@ async function showStatus() {
   const { paused } = await ext.storage.local.get({ paused: false });
   const running = !remote && !why && !paused && runningNow > 0 ? (runningNow > 99 ? "99+" : String(runningNow)) : "";
   try {
-    await action.setBadgeBackgroundColor({ color: why ? "#C42B1C" : running ? "#0078D4" : "#6B6B6B" });
-    if (action.setBadgeTextColor) await action.setBadgeTextColor({ color: "#FFFFFF" }).catch(() => {});
-    await action.setBadgeText({ text: why && why !== "update-app" ? "!" : paused ? "II" : running });
     const notice = isFreshNotice ? s.notice : "";
     const title = why ? t(`status_${why.replace(/-/g, "_")}`) : paused ? t("status_paused") : (notice || (remote ? t("status_remote", remote.url) : t("status_connected")));
-    await action.setTitle({ title: running ? `${title}\n${t("status_running", running)}` : title });
+    shown = {
+      color: why ? "#C42B1C" : running ? "#0078D4" : "#6B6B6B",
+      text: why && why !== "update-app" ? "!" : paused ? "II" : running,
+      title: running ? `${title}\n${t("status_running", running)}` : title,
+      // A problem (MDM not reached) or the browser-wide pause says more than a site's pause.
+      siteToo: !(why && why !== "update-app") && !paused,
+    };
+    await action.setBadgeBackgroundColor({ color: shown.color });
+    if (action.setBadgeTextColor) await action.setBadgeTextColor({ color: "#FFFFFF" }).catch(() => {});
+    await action.setBadgeText({ text: shown.text });
+    await action.setTitle({ title: shown.title });
   } catch {
     // No toolbar button (a browser without one): the popup and the help page still say it.
   }
+  // The tabs showing a site's pause follow what the button shows everywhere else.
+  await readPausedSites();
+  for (const [id, url] of [...siteBadged]) await badgeTab(id, url);
 }
+
+// ---- paused on one site (#2741): the popup's "Pause on this site" ------------------------------
+
+// The sites whose downloads the browser keeps for now: host names as the tab showed them (a
+// download from one of their subdomains, or that one of their pages started, is theirs too).
+// Kept in the session's storage (memory only: the pause ends when the browser closes), read back
+// when the browser starts this script again; a browser without it keeps them in this script.
+// The tabs with button values of their own are kept beside them: the browser keeps those values
+// while it stops and starts this script.
+let pausedSites = null;
+async function readPausedSites() {
+  if (pausedSites) return pausedSites;
+  let kept = {};
+  if (ext.storage.session) kept = await ext.storage.session.get({ pausedSites: [], siteTabs: [] }).catch(() => ({}));
+  if (pausedSites) return pausedSites;
+  const sites = Array.isArray(kept.pausedSites) ? kept.pausedSites : [];
+  pausedSites = new Set(sites.filter((h) => typeof h === "string" && h));
+  for (const pair of Array.isArray(kept.siteTabs) ? kept.siteTabs : []) {
+    if (Array.isArray(pair) && Number.isInteger(pair[0]) && !siteBadged.has(pair[0])) siteBadged.set(pair[0], String(pair[1] || ""));
+  }
+  return pausedSites;
+}
+
+async function keepPausedSites() {
+  if (!ext.storage.session || !pausedSites) return;
+  await ext.storage.session.set({ pausedSites: [...pausedSites], siteTabs: [...siteBadged] }).catch(() => {});
+}
+
+function hostOf(url) {
+  try {
+    const u = new URL(url);
+    return /^https?:$/.test(u.protocol) ? u.hostname.toLowerCase().replace(/\.+$/, "") : "";
+  } catch {
+    return "";
+  }
+}
+
+// The paused site `url` is on ("" when none).
+async function pausedSiteOf(url) {
+  const host = hostOf(url);
+  if (!host) return "";
+  for (const p of await readPausedSites()) if (host === p || host.endsWith(`.${p}`)) return p;
+  return "";
+}
+
+// Whether a download is on a paused site: its address, the one it started from, or its page's.
+async function onPausedSite(item, url) {
+  if ((await readPausedSites()).size === 0) return false;
+  for (const u of [url, firstUrl(item), item.referrer, item.page]) if (u && (await pausedSiteOf(u))) return true;
+  return false;
+}
+
+// On: `host` paused. Off: the paused site it is on goes on again (a subdomain's switch shows its
+// site's pause).
+async function pauseSite(host, on) {
+  const sites = await readPausedSites();
+  if (on) sites.add(host);
+  else sites.delete(await pausedSiteOf(`https://${host}/`));
+  await keepPausedSites();
+  // Taken at once: the files a page would open (made downloads) open again, and every tab of the
+  // site shows it on the button, without a reload.
+  await syncOpenedRule();
+  if (!shown) await showStatus();
+  const tabs = await ext.tabs.query({}).catch(() => []);
+  for (const tab of tabs) if (Number.isInteger(tab.id)) await badgeTab(tab.id, tab.url || "");
+}
+
+// A tab's button: "II" and a tip of its own on a paused site, else what it shows everywhere. A
+// tab's own values hide the button's, so a tab that had them gets the button's again (the
+// browsers have no common way to take them away).
+async function badgeTab(id, url) {
+  await readPausedSites();
+  const on = Boolean(shown && shown.siteToo && (await pausedSiteOf(url)));
+  if (!on && !siteBadged.has(id)) return;
+  try {
+    if (on) {
+      if (siteBadged.get(id) !== url) {
+        siteBadged.set(id, url);
+        await keepPausedSites();
+      }
+      await action.setBadgeBackgroundColor({ tabId: id, color: "#6B6B6B" });
+      await action.setBadgeText({ tabId: id, text: "II" });
+      await action.setTitle({ tabId: id, title: t("status_site_paused") });
+    } else {
+      siteBadged.delete(id);
+      await keepPausedSites();
+      if (!shown) return;
+      await action.setBadgeBackgroundColor({ tabId: id, color: shown.color });
+      await action.setBadgeText({ tabId: id, text: shown.text });
+      await action.setTitle({ tabId: id, title: shown.title });
+    }
+  } catch {
+    // A tab closed meanwhile, or no toolbar button.
+  }
+}
+
+ext.tabs.onUpdated.addListener((id, change, tab) => {
+  // The browser drops a tab's own button values at each new page: given again on a paused site.
+  if (!change.url && change.status !== "complete") return;
+  badgeTab(id, change.url || (tab && tab.url) || "").catch(() => {});
+});
+ext.tabs.onRemoved.addListener((id) => {
+  if (siteBadged.delete(id)) keepPausedSites();
+});
 
 // ---- the rules: Options in the app, kept here between the browser's stops ------------------
 
@@ -3042,6 +3253,7 @@ async function candidate(item, url, clicked = false) {
   if (!/^https?:/i.test(url)) return null; // blob:, data:, file: stay the browser's
   const { paused } = await ext.storage.local.get({ paused: false });
   if (paused) return null;
+  if (await onPausedSite(item, url)) return null; // the popup's "Pause on this site" (#2741)
   const first = firstUrl(item);
   if (altClicked(item, url, first, clicked) || postOf(first) === null) return null; // Alt; a form not to post again
   if (DRIVE_PRINT_PDF.test(first) || DRIVE_PRINT_PDF.test(url)) return null;
@@ -3148,7 +3360,7 @@ function takesMagnets(r) {
 async function magnet(url, page, incognito) {
   if (!/^magnet:\?/i.test(url)) return { taken: false };
   const { paused } = await ext.storage.local.get({ paused: false });
-  if (paused) return { taken: false };
+  if (paused || (page && (await pausedSiteOf(page)))) return { taken: false };
   const r = await refreshRules();
   if (!r || !r.capture || !takesMagnets(r)) return { taken: false };
   if (page && pageListed(r, page)) return { taken: false };
@@ -3228,6 +3440,38 @@ function addressNamed(item, url, name) {
   return Boolean(own) && stem(name) === stem(own);
 }
 
+// Chromium: a download another extension started (`byExtensionId`; never MDM's own, which starts
+// none), held from its name's determination until the browser names it (#2896).
+const othersNamed = new Map();
+
+function byOtherExtension(item) {
+  return Boolean(item.byExtensionId) && item.byExtensionId !== ext.runtime.id;
+}
+
+// Another extension's download, named now (`path`, the browser's whole path: the name that
+// extension asked for, its folders under the download folder included). Offered to the app
+// under that file name, as Firefox offers it (it names a download before it is created); paused
+// meanwhile, as Firefox's are, so it is never kept by both: taken, it is cancelled (a small file
+// finished already is removed), else resumed. When the browser's name is still its own (the
+// extension asked for none), it is the address's guess as before (`addressNamed`, #948).
+async function namedByOther(item, url, path) {
+  const own = item.filename || "";
+  const named = { ...item, filename: path };
+  const c = await candidate(named, url).catch(() => null);
+  if (!c || c.left) return leftAlone(c, named, url);
+  let paused = false;
+  try {
+    await ext.downloads.pause(item.id);
+    paused = true;
+  } catch {
+    // Not pausable (no resume support), or finished already.
+  }
+  const guessed = c.name === own.split(/[\\/]/).pop() && addressNamed(item, url, c.name);
+  const taken = await offer(named, url, c.name, guessed).catch(() => false);
+  if (taken) drop(named);
+  else if (paused) ext.downloads.resume(item.id).catch(() => {});
+}
+
 if (SAFARI) {
   // Nothing to listen to: see `link`.
 } else if (!FIREFOX) {
@@ -3237,17 +3481,38 @@ if (SAFARI) {
   // asks the address once more: a form's download is posted again with its body).
   ext.downloads.onDeterminingFilename.addListener((item, suggest) => {
     const url = item.finalUrl || item.url;
-    candidate(item, url)
-      .then(async (c) => {
-        const taken =
-          Boolean(c && c.name && !c.left) && (await offer(item, url, c.name, addressNamed(item, url, c.name)));
-        if (taken) return drop(item);
-        // The browser goes on first; why is said after.
-        noName(suggest);
-        leftAlone(c, item, url);
-      })
-      .catch(() => noName(suggest));
+    if (byOtherExtension(item)) {
+      // Another extension's (`downloads.download`, #2896): the name it asked for isn't in
+      // `item` (Chromium's own name is, from the address and the answer), and becomes the
+      // download's only once every listener answered. So MDM answers with none, and decides
+      // when the browser says the name (`downloads.onChanged`, `namedByOther`).
+      forget(othersNamed, 120000);
+      othersNamed.set(item.id, { item, url, at: Date.now() });
+      noName(suggest);
+      return undefined;
+    }
+    // The worker kept up until the app answered (Chrome 109 would stop it at 30 seconds).
+    awake(
+      candidate(item, url)
+        .then(async (c) => {
+          const taken =
+            Boolean(c && c.name && !c.left) && (await offer(item, url, c.name, addressNamed(item, url, c.name)));
+          if (taken) return drop(item);
+          // The browser goes on first; why is said after.
+          noName(suggest);
+          leftAlone(c, item, url);
+        })
+        .catch(() => noName(suggest)),
+    );
     return true; // suggest() comes later
+  });
+  ext.downloads.onChanged.addListener((delta) => {
+    const named = delta.filename && delta.filename.current;
+    const waiting = named ? othersNamed.get(delta.id) : null;
+    if (!waiting) return;
+    othersNamed.delete(delta.id);
+    // Kept up until the app answered, as above (Chrome 109).
+    awake(namedByOther(waiting.item, waiting.url, named)).catch(() => {});
   });
 } else {
   // Firefox names the file before the download is created and has no such pause. Most are
@@ -3334,7 +3599,7 @@ function excludedHosts() {
 // says.
 function chromiumMajor() {
   const nav = globalThis.navigator || {};
-  const brand = ((nav.userAgentData && nav.userAgentData.brands) || []).find((b) => b.brand === "Chromium");
+  const brand = (nav.userAgentData?.brands || []).find((b) => b.brand === "Chromium");
   const ua = /\bChrom(?:e|ium)\/(\d+)\./.exec(nav.userAgent || "");
   return parseInt((brand && brand.version) || (ua && ua[1]) || "0", 10) || 0;
 }
@@ -3361,7 +3626,8 @@ async function syncOpenedRule() {
   openedTypes = paused || (why && why !== "update-app") ? [] : openedMimes(rules);
   const dnr = ext.declarativeNetRequest;
   if (FIREFOX || !dnr || !dnr.updateSessionRules) return;
-  const hosts = excludedHosts();
+  // A paused site's too (#2741), for as long as it is paused.
+  const hosts = [...new Set([...excludedHosts(), ...(await readPausedSites())])];
   const rule = {
     id: OPENED_RULE,
     priority: 1,
@@ -3375,8 +3641,8 @@ async function syncOpenedRule() {
       // An attachment is a download already, with the server's own name, which "set" would drop
       // (#948): left as it is.
       excludedResponseHeaders: [{ header: "content-disposition", values: ["attachment*"] }],
-      // Options' excluded sites keep opening in the browser: their files, and those their pages
-      // lead to on another host (the page that started the load, #1049).
+      // Options' excluded sites and the paused ones keep opening in the browser: their files, and
+      // those their pages lead to on another host (the page that started the load, #1049).
       ...(hosts.length ? { excludedRequestDomains: hosts, excludedInitiatorDomains: hosts } : {}),
     },
   };
@@ -3648,9 +3914,10 @@ function createMenus() {
   });
 }
 
-// The links in the page (all of them, or those in the selection), collected in the page.
+// The links in the page (all of them, or those in the selection), collected in the page. Magnet
+// links come too (#2676): Link grabber lists them beside the web links, each torrent once.
 function pageLinks(selectedOnly) {
-  const ok = (h) => /^(https?|ftps?|ftpes):/i.test(h);
+  const ok = (h) => /^(https?|ftps?|ftpes):|^magnet:\?/i.test(h);
   let anchors = [...document.querySelectorAll("a[href]")];
   if (selectedOnly) {
     const sel = getSelection();
@@ -4035,7 +4302,7 @@ async function menuClicked(info, tab) {
     if (!reply.notice && (!reply.ok || reply.left)) explain(reply.ok ? "too-large" : reply.why);
   }
 }
-ext.contextMenus.onClicked.addListener(menuClicked);
+ext.contextMenus.onClicked.addListener((info, tab) => awake(menuClicked(info, tab)).catch(() => {}));
 
 // ---- install, start, the toolbar popup ------------------------------------------------------
 
@@ -4377,6 +4644,9 @@ async function videoLookup(m, page, sender) {
       // The lookup is the window's and the container's it was asked from (the app gives its
       // pick to no other).
       ...(tab.cookieStoreId ? { storeId: tab.cookieStoreId } : {}),
+      // The menu's "Video only, no sound" (#1735): the pictures alone too, after the others (an
+      // older app leaves them out, and the menu offers no such filter then).
+      silent: true,
     },
     cookies: v.cookies,
     cookieJar: v.cookieJar,
@@ -4585,6 +4855,15 @@ async function popupMessage(m) {
     await ext.storage.local.set({ paused: Boolean(m.paused) });
     await syncOpenedRule();
     await showStatus();
+    return { ok: true };
+  }
+  // "Pause on this site" (#2741): its downloads stay with the browser until it closes.
+  if (m.type === "site-paused" && typeof m.host === "string" && m.host) {
+    const site = await pausedSiteOf(`https://${m.host}/`);
+    return { paused: Boolean(site), site };
+  }
+  if (m.type === "pause-site" && typeof m.host === "string" && hostOf(`https://${m.host}/`)) {
+    await pauseSite(hostOf(`https://${m.host}/`), Boolean(m.paused));
     return { ok: true };
   }
   if (m.type === "exclude-site" && typeof m.host === "string" && m.host) {

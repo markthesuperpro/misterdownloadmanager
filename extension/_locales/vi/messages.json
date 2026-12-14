@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "Đã tạm dừng: các bản tải xuống vẫn ở trong trình duyệt"
   },
+  "status_site_paused": {
+    "message": "Đã tạm dừng trên trang này: các bản tải xuống của trang vẫn ở trong trình duyệt"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager chưa được cài đặt hoặc tích hợp trình duyệt chưa được thiết lập"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "Tạm dừng trên $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "Các bản tải xuống của trang này sẽ do trình duyệt xử lý cho đến khi bạn tắt tùy chọn này hoặc đóng trình duyệt"
+  },
   "popup_open": {
     "message": "Mở Mister Download Manager"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Thêm từ Chrome Web Store"
+  },
+  "popup_access": {
+    "message": "Trình duyệt này chưa cho phép Mister Download Manager đọc các trang web, nên các bản tải xuống của chúng vẫn ở lại trình duyệt."
+  },
+  "popup_access_allow": {
+    "message": "Cho phép trên mọi trang"
   },
   "popup_store_firefox": {
     "message": "Thêm từ addons.mozilla.org"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "Ẩn nút tải xuống ở chế độ toàn màn hình"
+  },
+  "popup_video_miniplayer": {
+    "message": "Hiện nút tải xuống trên trình phát thu nhỏ của YouTube"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "Khi trang ở chế độ toàn màn hình, video của trang sẽ không hiển thị nút Tải xuống video"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "Chỉ âm thanh"
   },
+  "video_filter_silent": {
+    "message": "Chỉ video, không có âm thanh"
+  },
   "video_filter_kind": {
     "message": "Hiển thị"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "Không có"
+  },
+  "popup_video_qualities": {
+    "message": "Video trên trang này"
   }
 }

@@ -74,6 +74,16 @@ pub struct TorrentSpec {
     /// (in all its runs): for [`OwnShare::idle_minutes`].
     #[serde(default)]
     pub idle_secs: u64,
+    /// The other peers with the whole torrent as last counted while it ran (#2746): for
+    /// Torrent settings' "other seeds" limit, kept so a stopped torrent stays stopped.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub other_seeds: u32,
+    /// Its chosen files' priorities (#2738): each file's level by its index in the torrent
+    /// (`mdm_torrent::FilePriority::level`: 0 Normal, 1 High, 2 Maximum), trailing Normal ones
+    /// left out; empty: all Normal. A file not chosen ([`files`](Self::files)) is Skip,
+    /// whatever this says.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub priorities: Vec<u8>,
 }
 
 /// A torrent's own share limits (#2738), in place of Torrent settings' for all torrents: each
@@ -101,6 +111,7 @@ impl OwnShare {
             ratio: self.ratio.map(|r| f64::from(r.max(1)) / 100.0),
             secs: self.minutes.map(|m| u64::from(m.max(1)) * 60),
             idle_secs: self.idle_minutes.map(|m| u64::from(m.max(1)) * 60),
+            seeds: None,
         }
     }
 }
@@ -115,6 +126,10 @@ pub enum ShareEnd {
     Remove,
     /// It goes from the list with the files MDM made for it (asked once, when chosen).
     RemoveWithFiles,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What happens to `spec` when it reaches a share limit: its own choice, else it stops sharing.
@@ -247,6 +262,8 @@ pub struct SharingLimits {
     /// Stop after this many seconds of sharing without sending anything (a torrent's own
     /// limits only, #2738).
     pub idle_secs: Option<u64>,
+    /// Stop once this many other peers have the whole torrent (Torrent settings', #2746).
+    pub seeds: Option<u32>,
 }
 
 /// Which seeding limit a finished torrent reached.
@@ -258,6 +275,8 @@ pub enum Reached {
     Time(u64),
     /// The seconds it was shared without sending anything (#2738).
     Idle(u64),
+    /// How many other peers had the whole torrent (#2746).
+    Seeds(u32),
 }
 
 /// Whether `spec`, with `done` bytes there, has reached a seeding limit (the ratio first): its
@@ -284,6 +303,11 @@ pub fn sharing_limit_reached(
         && spec.idle_secs >= s
     {
         return Some(Reached::Idle(spec.idle_secs));
+    }
+    if let Some(n) = limits.seeds
+        && spec.other_seeds >= n
+    {
+        return Some(Reached::Seeds(spec.other_seeds));
     }
     None
 }
@@ -905,6 +929,25 @@ pub enum Act {
     /// running in the list (stopped, or finished and shared), so it is held paused, not left to
     /// fetch the files out of sight.
     Choose { files: Vec<usize>, pause: bool },
+    /// A tracker replaced by these (Edit tracker, #2738), or taken away when there are none
+    /// (Remove tracker); kept in its .torrent.
+    EditTracker { from: String, to: Vec<String> },
+    /// Peers to ask now, by address (Add peers, #2738), for as long as the session runs.
+    AddPeers(Vec<std::net::SocketAddr>),
+    /// A peer banned by hand (Ban this peer, #2738): `all`, every banned address, holds in the
+    /// session at once, and every torrent talking to `ip` now lets it go.
+    Ban {
+        ip: std::net::IpAddr,
+        all: Vec<std::net::IpAddr>,
+    },
+    /// Rename a file or a folder inside it (#2738): part `depth` (0: the top) of file `index`'s
+    /// path becomes `name` (`mdm_torrent::rename_plugin::plan`), on disk too, while it
+    /// downloads or shares.
+    Rename {
+        index: usize,
+        depth: usize,
+        name: String,
+    },
 }
 
 /// A finished action: on which torrent, what was asked, and what it did or why it couldn't.
@@ -926,6 +969,14 @@ pub enum Done {
     /// is.
     PublicListAdded(Option<usize>),
     Chosen,
+    /// A tracker edited (true) or removed (false).
+    TrackerEdited(bool),
+    /// How many of the peers were new to it.
+    PeersAdded(usize),
+    Banned,
+    /// Renamed: its record of what it made, now at the new paths (None: the row has none);
+    /// and why it isn't back in the session, if it isn't (it starts again from Resume).
+    Renamed(Option<crate::torrent_ownership::Ownership>, Option<String>),
 }
 
 impl Host {
@@ -988,6 +1039,48 @@ impl Host {
         let err = |e: mdm_torrent::TorrentError| crate::errors::torrent(&e);
         let hash = spec.hash.as_str();
         match act {
+            Act::EditTracker { from, to } => {
+                let bytes = read_kept(hash).await?;
+                // i18n: an error: Edit or Remove tracker on a tracker the torrent doesn't have (any more)
+                let gone = || crate::i18n::t("the torrent doesn't have this tracker").to_owned();
+                let with = mdm_torrent::trackers::edit(&bytes, &from, &to).ok_or_else(gone)?;
+                if with != bytes {
+                    save_torrent(hash, &with).map_err(|e| e.to_string())?;
+                    // The running session's copy too, as Add trackers does.
+                    if let Some(t) = self.get().filter(|t| t.has(hash)) {
+                        t.readd(hash, &with, false).await.map_err(err)?;
+                    }
+                }
+                Ok(Done::TrackerEdited(!to.is_empty()))
+            }
+            Act::AddPeers(peers) => {
+                // i18n: an error: Add peers on a torrent that isn't running
+                let not_running = || crate::i18n::t("the torrent isn't running").to_owned();
+                let t = self.get().filter(|t| t.has(hash)).ok_or_else(not_running)?;
+                let bytes = read_kept(hash).await?;
+                let added = t.add_peers(hash, &bytes, &peers).await.map_err(err)?;
+                Ok(Done::PeersAdded(added))
+            }
+            Act::Ban { ip, all } => {
+                let Some(t) = self.get() else {
+                    return Ok(Done::Banned);
+                };
+                t.set_banned(&all);
+                // Each torrent talking to it now is added again, its pieces kept: the
+                // connection goes, and the session's filter keeps it from coming back.
+                for h in t.hashes() {
+                    let talking = t.peers(&h).iter().any(|p| {
+                        p.addr
+                            .parse::<std::net::SocketAddr>()
+                            .is_ok_and(|a| a.ip() == ip)
+                    });
+                    if talking {
+                        let bytes = read_kept(&h).await?;
+                        t.readd(&h, &bytes, false).await.map_err(err)?;
+                    }
+                }
+                Ok(Done::Banned)
+            }
             Act::AddTrackers(more) => {
                 let bytes = read_kept(hash).await?;
                 let with = mdm_torrent::trackers::add(&bytes, &more)
@@ -1062,6 +1155,8 @@ impl Host {
                     None => None,
                 };
                 if let Some(t) = running {
+                    // The files' priorities go with the files chosen (#2738).
+                    t.set_priorities(hash, spec.priorities.clone());
                     if !t.has(hash) {
                         let bytes = read_kept(hash).await?;
                         // Its ticked files are made (or checked) and handed over as at Start,
@@ -1102,7 +1197,136 @@ impl Host {
                 }
                 Ok(Done::Chosen)
             }
+            Act::Rename { index, depth, name } => {
+                self.rename_inside(spec, dest, protected, index, depth, &name)
+                    .await
+            }
         }
+    }
+
+    /// [`Act::Rename`]: the torrent out of the session for a moment (its files closed; it reads
+    /// as it was meanwhile), the file or folder renamed on disk (never over anything there),
+    /// the new paths kept for the engine (`rename_plugin`) and in its record
+    /// (`Ownership::renamed`), then back in the session as it was, its pieces kept. Anything
+    /// that fails before the end is undone, in reverse.
+    async fn rename_inside(
+        &self,
+        spec: &TorrentSpec,
+        dest: &Path,
+        protected: Vec<PathBuf>,
+        index: usize,
+        depth: usize,
+        name: &str,
+    ) -> Result<Done, String> {
+        use mdm_torrent::rename_plugin;
+        let err = |e: mdm_torrent::TorrentError| crate::errors::torrent(&e);
+        let hash = spec.hash.as_str();
+        let data = state_dir().ok_or_else(|| crate::i18n::t("no data folder").to_owned())?;
+        let session_dir = data.join("session");
+        let bytes = read_kept(hash).await?;
+        let b2 = bytes.clone();
+        let (files, original) = tokio::task::spawn_blocking(move || {
+            crate::torrent_rename::ensure_loaded();
+            (
+                mdm_torrent::files_from_bytes(&b2),
+                rename_plugin::original_files(&b2),
+            )
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        let files = files.map_err(err)?;
+        let plan = rename_plugin::plan(&files, index, depth, name).map_err(|e| plan_error(&e))?;
+        if plan.moved.is_empty() {
+            return Ok(Done::Renamed(spec.ownership.clone(), None));
+        }
+        let owner = match &spec.ownership {
+            Some(o) => o.clone(),
+            None => crate::torrent_ownership::Ownership::recover(&bytes, hash)
+                .map_err(|e| e.to_string())?,
+        };
+        let session = self.get().filter(|t| t.has(hash));
+        let detached = match &session {
+            Some(t) => t.detach_for_a_moment(hash).await.map_err(err)?,
+            None => None,
+        };
+        let (from, to) = (spec.folder.join(&plan.from), spec.folder.join(&plan.to));
+        // Each step; on a failure, the ones before it undone in reverse, and the torrent back
+        // as it was at its old paths.
+        let done = async {
+            let (f2, t2) = (from.clone(), to.clone());
+            tokio::task::spawn_blocking(move || rename_on_disk(&f2, &t2))
+                .await
+                .map_err(|e| e.to_string())??;
+            let (sd, h2, moved, orig) = (
+                session_dir.clone(),
+                hash.to_owned(),
+                plan.moved.clone(),
+                original.clone(),
+            );
+            let kept = tokio::task::spawn_blocking(move || {
+                rename_plugin::set_renamed_files(&sd, &h2, &moved, &orig)
+            })
+            .await
+            .map_err(|e| e.to_string())
+            .and_then(|r| r.map_err(|e| e.to_string()));
+            if let Err(why) = kept {
+                undo_disk(&from, &to).await;
+                return Err(why);
+            }
+            let (o2, d2, pf, pt) = (
+                owner.clone(),
+                data.clone(),
+                plan.from.clone(),
+                plan.to.clone(),
+            );
+            let now = tokio::task::spawn_blocking(move || o2.renamed(&d2, &pf, &pt))
+                .await
+                .map_err(|e| e.to_string())
+                .and_then(|r| r.map_err(|e| e.to_string()));
+            if now.is_err() {
+                // The engine's paths back too, then the files.
+                let back: Vec<(usize, PathBuf)> = plan
+                    .moved
+                    .iter()
+                    .filter_map(|(i, _)| files.get(*i).map(|f| (*i, f.path.clone())))
+                    .collect();
+                let (sd, h2, orig) = (session_dir.clone(), hash.to_owned(), original.clone());
+                let _ = tokio::task::spawn_blocking(move || {
+                    rename_plugin::set_renamed_files(&sd, &h2, &back, &orig)
+                })
+                .await;
+                undo_disk(&from, &to).await;
+            }
+            now
+        }
+        .await;
+        // Back in the session (at the new paths, or at the old ones when it failed), handed
+        // over as at Start.
+        let (at, result) = match done {
+            Ok(now) => {
+                let mut at = spec.clone();
+                at.ownership = Some(now.clone());
+                let kept = spec.ownership.as_ref().map(|_| now);
+                (at, Ok(kept))
+            }
+            Err(why) => (spec.clone(), Err(why)),
+        };
+        let mut sharing = None;
+        if let Some(t) = &session {
+            revoke_grant(hash);
+            let back = match prepare_storage(self, &at, dest, protected).await {
+                Ok(_) => t
+                    .attach(hash, &bytes, &spec.folder, spec.files.clone(), detached)
+                    .await
+                    .map_err(err),
+                Err(e) => Err(e),
+            };
+            if let Err(e) = back {
+                t.forget_moment(hash);
+                sharing = Some(e);
+            }
+        }
+        result.map(|kept| Done::Renamed(kept, sharing))
     }
 
     /// Whether an action is busy with this torrent.
@@ -1347,6 +1571,17 @@ impl Host {
     pub fn set_config(&self, mut cfg: Option<Config>) {
         if let Some(cfg) = &mut cfg {
             cfg.require_authorization = true;
+            // A ban (or one lifted) holds at once in the running session; its blocklist takes
+            // it when the session starts again (`settings_changed`).
+            if let Some(t) = self.get() {
+                t.set_banned(&cfg.banned);
+                // Encryption (#2654) too, for the connections made from now on: the session
+                // needn't start again for it.
+                t.set_encryption(cfg.encryption);
+                if let Some(running) = self.running.lock().unwrap().as_mut() {
+                    running.encryption = cfg.encryption;
+                }
+            }
         }
         *self.wanted.lock().unwrap() = cfg;
     }
@@ -1757,6 +1992,82 @@ fn chosen_with_parts(session: Option<&Path>, hash: &str, files: &[usize]) -> boo
     })
 }
 
+/// A rename on disk taken back (a later step failed).
+async fn undo_disk(from: &Path, to: &Path) {
+    let (f2, t2) = (from.to_owned(), to.to_owned());
+    let _ = tokio::task::spawn_blocking(move || {
+        if f2.symlink_metadata().is_err() && t2.symlink_metadata().is_ok() {
+            let _ = crate::deferred_rename::rename_entry_io(&t2, &f2);
+        }
+    })
+    .await;
+}
+
+/// Rename `from` to `to` (one name changed, in the same folder) on disk, never over anything
+/// there; nothing at `from` (a file not made yet): nothing to do, as long as `to` is free. A
+/// file another program holds is tried again for a moment.
+fn rename_on_disk(from: &Path, to: &Path) -> Result<(), String> {
+    let taken = || {
+        crate::i18n::fmt(
+            // i18n: Rename inside a torrent refused: something with the new name is already in its folder on the disk; {name} the new name
+            crate::i18n::t("Something named {name} is already in the torrent's folder"),
+            &[(
+                "name",
+                &crate::i18n::isolate(&to.file_name().unwrap_or_default().to_string_lossy()),
+            )],
+        )
+    };
+    if from.symlink_metadata().is_err() {
+        return if to.symlink_metadata().is_ok() {
+            Err(taken())
+        } else {
+            Ok(())
+        };
+    }
+    let mut res = crate::deferred_rename::rename_entry_io(from, to);
+    for _ in 1..6 {
+        match &res {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => {
+                std::thread::sleep(std::time::Duration::from_millis(40));
+                res = crate::deferred_rename::rename_entry_io(from, to);
+            }
+            _ => break,
+        }
+    }
+    res.map_err(|e| {
+        if e.kind() == std::io::ErrorKind::AlreadyExists {
+            taken()
+        } else {
+            crate::i18n::fmt(
+                // i18n: Rename inside a torrent failed on the disk; {error} the system's reason
+                crate::i18n::t("It couldn't be renamed on the disk: {error}"),
+                &[("error", &e.to_string())],
+            )
+        }
+    })
+}
+
+/// Why a rename inside a torrent is refused, in the interface language.
+pub fn plan_error(e: &mdm_torrent::rename_plugin::PlanError) -> String {
+    use mdm_torrent::rename_plugin::PlanError as P;
+    match e {
+        // i18n: tooltip on the disabled Rename box for a single-file torrent
+        P::SingleFile => crate::i18n::t("A single-file torrent keeps its name").to_owned(),
+        // i18n: Rename inside a torrent: the file or folder isn't in it (any more)
+        P::NoSuchEntry => crate::i18n::t("This file isn't in the torrent").to_owned(),
+        P::BadName(_) => crate::i18n::t(
+            // i18n: Rename inside a torrent refused: the name typed can't be a file or folder name
+            "This name can't be used: it is empty, holds a character such as / \\ : * ? \" < > |, or ends with a dot or a space",
+        )
+        .to_owned(),
+        P::Taken(path) => crate::i18n::fmt(
+            // i18n: Rename inside a torrent refused: another of its files or folders has this name already; {name} its path in the torrent
+            crate::i18n::t("Another file or folder of this torrent is already named {name}"),
+            &[("name", &crate::i18n::isolate(path))],
+        ),
+    }
+}
+
 /// The engine may not open a torrent's files on the grant it was given for another folder or
 /// another time: used when MDM itself moves, renames or deletes them.
 pub fn revoke_grant(hash: &str) {
@@ -1798,6 +2109,9 @@ async fn prepare_storage_as(
     if let Some(owner) = &spec.ownership {
         host.ownership_ready(owner).await?;
     }
+    // Files renamed inside it (#2738) are checked at their new paths: the saved renames read
+    // once, off the window's thread.
+    let _ = tokio::task::spawn_blocking(crate::torrent_rename::ensure_loaded).await;
     let data = state_dir().ok_or_else(|| crate::i18n::t("no data folder").to_owned())?;
     let path =
         torrent_file(&spec.hash).ok_or_else(|| crate::i18n::t("no data folder").to_owned())?;
@@ -1962,7 +2276,7 @@ enum RunState {
 /// Off-screen test runs only (MDM_OFFSCREEN): peers every torrent added tries first, from
 /// MDM_LAB_PEERS (`127.0.0.1:6881,…`), the local test swarm (`crates/torrent/examples/swarm.rs`):
 /// with no DHT, no local discovery and no incoming connections, a test copy finds it so.
-fn lab_peers() -> Vec<std::net::SocketAddr> {
+pub(crate) fn lab_peers() -> Vec<std::net::SocketAddr> {
     if !crate::offscreen() {
         return Vec::new();
     }
@@ -1971,6 +2285,31 @@ fn lab_peers() -> Vec<std::net::SocketAddr> {
         .split(',')
         .filter_map(|a| a.trim().parse().ok())
         .collect()
+}
+
+/// A starting [`Run`] is in the session (added or resumed as `t`): Ready, and what was set
+/// while it started handed to the engine. Under the limit's, the order's and the priorities'
+/// locks, each taken before the state's as its setter does (`Run::set_speed_limit`,
+/// `Run::set_order`, `Run::set_priorities`), so a change made meanwhile is either seen here or
+/// applied there once it is Ready. librqbit keeps a torrent's limits only while the session
+/// runs: set them each start.
+fn become_ready(
+    t: &Arc<Torrents>,
+    hash: &str,
+    state: &Mutex<RunState>,
+    own: &Mutex<(Option<u64>, Option<u64>)>,
+    order: &Mutex<mdm_torrent::PieceOrder>,
+    priorities: &Mutex<Vec<u8>>,
+) {
+    let own = own.lock().unwrap();
+    let order = order.lock().unwrap();
+    let priorities = priorities.lock().unwrap();
+    *state.lock().unwrap() = RunState::Ready(t.clone());
+    let _ = t.set_torrent_limits(hash, own.0, own.1);
+    // Added just now: still checking its files, no piece asked for yet.
+    let _ = t.set_order(hash, *order);
+    // Set before the add (or resume) too; a change since reaches the engine only now (#2738).
+    t.set_priorities(hash, priorities.clone());
 }
 
 /// A running torrent download.
@@ -1996,6 +2335,9 @@ pub struct Run {
     /// The order its pieces are downloaded in (`TorrentSpec::order`): set once it is in the
     /// session, and again on each change.
     order: Arc<Mutex<mdm_torrent::PieceOrder>>,
+    /// Its files' priorities (`TorrentSpec::priorities`, #2738): handed to the session before
+    /// it is added or resumed, and again on each change.
+    priorities: Arc<Mutex<Vec<u8>>>,
     /// The torrents an action is busy with (`Host::act`): while this one is, it shows as
     /// checking, with the bytes last seen (`last`: done, total), not as gone or stopped.
     busy: Arc<Mutex<HashSet<String>>>,
@@ -2029,6 +2371,8 @@ pub struct Details {
     pub files: Vec<(usize, mdm_torrent::FileEntry, bool, u64)>,
     pub piece_length: u32,
     pub peers: Vec<mdm_torrent::Peer>,
+    /// Its web seeds (#2155), while it runs.
+    pub web_seeds: Vec<mdm_torrent::WebSeed>,
     pub trackers: Vec<String>,
     pub pieces: Vec<bool>,
     pub stats: Option<mdm_torrent::Stats>,
@@ -2051,6 +2395,8 @@ impl Run {
         let state = Arc::new(Mutex::new(RunState::Starting));
         let own = Arc::new(Mutex::new((limit, spec.upload_limit)));
         let order = Arc::new(Mutex::new(spec.order()));
+        let priorities = Arc::new(Mutex::new(spec.priorities.clone()));
+        let priorities2 = priorities.clone();
         let busy = host.busy.clone();
         let waiting = host.waiting.clone();
         let (out, host, spec2, own2) = (state.clone(), host.clone(), spec.clone(), own.clone());
@@ -2059,6 +2405,9 @@ impl Run {
             let res = async {
                 let swapped = prepare_storage(&host, &spec2, &dest, protected).await?;
                 let t = host.session(known).await?;
+                // Its files' priorities before it asks any peer for a piece: the add below
+                // hands them to the engine, a resume finds them set.
+                t.set_priorities(&spec2.hash, priorities2.lock().unwrap().clone());
                 if swapped {
                     if t.has(&spec2.hash) {
                         // A file was replaced while it was stopped: the engine still writes to
@@ -2097,17 +2446,7 @@ impl Run {
             }
             .await;
             match res {
-                Ok(t) => {
-                    // Under the limit's lock, so a change made meanwhile (set_speed_limit) is
-                    // either seen here or applied there once it is Ready. librqbit keeps a
-                    // torrent's limits only while the session runs: set them each start.
-                    let own = own2.lock().unwrap();
-                    let order = order2.lock().unwrap();
-                    *out.lock().unwrap() = RunState::Ready(t.clone());
-                    let _ = t.set_torrent_limits(&spec2.hash, own.0, own.1);
-                    // Added just now: still checking its files, no piece asked for yet.
-                    let _ = t.set_order(&spec2.hash, *order);
-                }
+                Ok(t) => become_ready(&t, &spec2.hash, &out, &own2, &order2, &priorities2),
                 Err(e) => *out.lock().unwrap() = RunState::Failed(e),
             }
         });
@@ -2123,6 +2462,7 @@ impl Run {
             marked: Arc::new(std::sync::atomic::AtomicU8::new(0)),
             limit: own,
             order,
+            priorities,
             busy,
             last: Mutex::new((0, None)),
             releasing: Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2310,6 +2650,15 @@ impl Run {
         }
     }
 
+    /// Its files' priorities (#2738): now if it is in the session, else once it is.
+    pub fn set_priorities(&self, levels: Vec<u8>) {
+        let mut own = self.priorities.lock().unwrap();
+        own.clone_from(&levels);
+        if let Some(t) = self.session() {
+            t.set_priorities(&self.hash, levels);
+        }
+    }
+
     /// This torrent's own upload limit: now if it is in the session, else once it is.
     pub fn set_upload_limit(&self, rate: Option<u64>) {
         let mut own = self.limit.lock().unwrap();
@@ -2333,10 +2682,53 @@ impl Run {
                 files: Vec::new(),
                 piece_length: 0,
                 peers: Vec::new(),
+                web_seeds: Vec::new(),
                 trackers: Vec::new(),
                 pieces: Vec::new(),
                 stats: None,
             })
+    }
+}
+
+/// A peer's program as its torrent's Peers tab shows it, said encrypted when its connection is
+/// (#2654); the desktop's and the phone's.
+pub fn peer_client_text(q: &mdm_torrent::Peer) -> String {
+    let client = q.client.as_deref().unwrap_or("");
+    match (q.encrypted, client.is_empty()) {
+        (false, _) => client.to_owned(),
+        // i18n: a torrent's Peers tab: the connection to this peer is encrypted (its program unknown)
+        (true, true) => crate::i18n::t("Encrypted").to_owned(),
+        (true, false) => crate::i18n::fmt(
+            // i18n: a torrent's Peers tab: {client} = the peer's torrent program (e.g. qBittorrent 5.0), and the connection to it is encrypted
+            crate::i18n::t("{client}, encrypted"),
+            &[("client", client)],
+        ),
+    }
+}
+
+/// A torrent's Peers tab's Encrypted column (#2654): Yes, or nothing for a plain connection.
+pub fn encrypted_text(encrypted: bool) -> &'static str {
+    if encrypted {
+        // i18n: a torrent's Peers tab, the Encrypted column: the connection to this peer is encrypted
+        crate::i18n::t("Yes")
+    } else {
+        ""
+    }
+}
+
+/// What a web seed (#2155) is doing, for its row in a torrent's Peers tab (where a peer's
+/// program is): in use, fetching now, or dropped (a piece that failed its check, a server that
+/// kept failing).
+pub fn web_seed_text(w: &mdm_torrent::WebSeed) -> &'static str {
+    if w.error.is_some() {
+        // i18n: a torrent's Peers tab: a web seed (a web server with the torrent's files) MDM stopped using: it sent bad data or kept failing
+        crate::i18n::t("Web seed, dropped")
+    } else if w.busy {
+        // i18n: a torrent's Peers tab: a web seed (a web server with the torrent's files) a piece is being downloaded from now
+        crate::i18n::t("Web seed, downloading")
+    } else {
+        // i18n: a torrent's Peers tab: a web seed (a web server with the torrent's files) the torrent uses
+        crate::i18n::t("Web seed")
     }
 }
 
@@ -2360,6 +2752,7 @@ pub fn details_of(t: &Torrents, hash: &str) -> Option<Details> {
             .collect(),
         piece_length,
         peers: swarm.peers,
+        web_seeds: swarm.web_seeds,
         trackers: swarm.trackers,
         pieces: swarm.pieces,
         stats: Some(stats),
@@ -2418,6 +2811,7 @@ fn kept_details_from(
             .collect(),
         piece_length,
         peers: Vec::new(),
+        web_seeds: Vec::new(),
         trackers: mdm_torrent::trackers::listed(bytes),
         pieces,
         stats: None,
@@ -2750,7 +3144,85 @@ mod tests {
             public_list: 0,
             share: None,
             idle_secs: 0,
+            other_seeds: 0,
+            priorities: Vec::new(),
         }
+    }
+
+    /// #2738: priorities set while a torrent starts (its start read them before the add, and
+    /// it isn't Ready yet) reach the engine once it is in the session, not at the next change
+    /// or start; once Ready, a change reaches it at once.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn priorities_set_while_it_starts_reach_the_engine() {
+        use mdm_torrent::librqbit;
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("source");
+        std::fs::create_dir_all(&source).unwrap();
+        std::fs::write(source.join("a.bin"), b"abc").unwrap();
+        std::fs::write(source.join("b.bin"), b"defg").unwrap();
+        let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+        let made = librqbit::create_torrent(
+            &source,
+            librqbit::CreateTorrentOptions {
+                name: Some("Set"),
+                trackers: Vec::new(),
+                piece_length: Some(16384),
+            },
+            &spawner,
+        )
+        .await
+        .unwrap();
+        let bytes = made.as_bytes().unwrap().to_vec();
+        let session = Arc::new(
+            Torrents::start(Config {
+                offline: true,
+                dht: false,
+                require_authorization: false,
+                ..Config::new(tmp.path().join("session"))
+            })
+            .await
+            .unwrap(),
+        );
+        let hash = session
+            .add(&bytes, &tmp.path().join("out"), None, Vec::new(), true)
+            .await
+            .unwrap();
+        // A run being started, with the priorities its start read before the add: none.
+        let run = Run {
+            state: Arc::new(Mutex::new(RunState::Starting)),
+            rt: tokio::runtime::Handle::current(),
+            hash: hash.clone(),
+            url: magnet_url(&hash, "Set"),
+            stopped: Arc::new(Mutex::new(false)),
+            sharing: Sharing::Stop,
+            waiting: Arc::default(),
+            folder: tmp.path().join("out"),
+            marked: Arc::default(),
+            limit: Arc::new(Mutex::new((None, None))),
+            order: Arc::new(Mutex::new(mdm_torrent::PieceOrder::RarestFirst)),
+            priorities: Arc::new(Mutex::new(Vec::new())),
+            busy: Arc::default(),
+            last: Mutex::new((0, None)),
+            releasing: Arc::default(),
+        };
+        session.set_priorities(&hash, run.priorities.lock().unwrap().clone());
+        // Set (Maximum on the second file) while it starts: kept with the run only.
+        run.set_priorities(vec![0, 2]);
+        assert!(session.priorities(&hash).is_empty(), "not Ready yet");
+        // In the session now: the engine has what was set meanwhile.
+        become_ready(
+            &session,
+            &hash,
+            &run.state,
+            &run.limit,
+            &run.order,
+            &run.priorities,
+        );
+        assert_eq!(session.priorities(&hash), [0, 2]);
+        // Ready: a change reaches the engine at once.
+        run.set_priorities(vec![1]);
+        assert_eq!(session.priorities(&hash), [1]);
+        session.stop().await;
     }
 
     /// #2477: a finished torrent the session doesn't hold shows what its kept .torrent says:
@@ -3340,6 +3812,8 @@ mod tests {
             public_list: 0,
             share: None,
             idle_secs: 0,
+            other_seeds: 0,
+            priorities: Vec::new(),
         };
         let off = SharingLimits::default();
         let ratio2 = SharingLimits {
@@ -3375,6 +3849,79 @@ mod tests {
             None,
             "nothing there yet"
         );
+    }
+
+    /// Discussion #2746: other seeds stop sharing once there are as many as set, kept on the
+    /// spec (the most seen), and the other limits still come first.
+    #[test]
+    fn enough_other_seeds_stop_sharing() {
+        let mut spec = TorrentSpec {
+            ownership: None,
+            hash: "h".into(),
+            files: None,
+            folder: "f".into(),
+            create_subfolder: true,
+            uploaded: 0,
+            seeded_secs: 0,
+            peers: 0,
+            up_speed: 0.0,
+            upload_limit: None,
+            in_order: false,
+            ends_first: true,
+            public_list: 0,
+            share: None,
+            idle_secs: 0,
+            other_seeds: 2,
+            priorities: Vec::new(),
+        };
+        let three = SharingLimits {
+            seeds: Some(3),
+            ..Default::default()
+        };
+        assert_eq!(sharing_limit_reached(&spec, 100, three), None);
+        spec.other_seeds = 3;
+        assert_eq!(
+            sharing_limit_reached(&spec, 100, three),
+            Some(Reached::Seeds(3))
+        );
+        let off = SharingLimits::default();
+        assert_eq!(sharing_limit_reached(&spec, 100, off), None, "off");
+        spec.uploaded = 200;
+        assert_eq!(
+            sharing_limit_reached(
+                &spec,
+                100,
+                SharingLimits {
+                    ratio: Some(2.0),
+                    ..three
+                }
+            ),
+            Some(Reached::Ratio(2.0))
+        );
+        // A torrent's own limits (#2738) have no seed count: Torrent settings' doesn't apply.
+        spec.uploaded = 0;
+        spec.share = Some(OwnShare::default());
+        assert_eq!(sharing_limit_reached(&spec, 100, three), None);
+    }
+
+    /// #2654: an encrypted peer says so after its program, or alone when the program is unknown.
+    #[test]
+    fn an_encrypted_peer_says_so() {
+        let peer = |client: Option<&str>, encrypted| mdm_torrent::Peer {
+            addr: "1.2.3.4:6881".into(),
+            client: client.map(str::to_owned),
+            fetched: 0,
+            uploaded: 0,
+            kind: None,
+            encrypted,
+        };
+        assert_eq!(peer_client_text(&peer(Some("qB 5.0"), false)), "qB 5.0");
+        assert_eq!(
+            peer_client_text(&peer(Some("qB 5.0"), true)),
+            "qB 5.0, encrypted"
+        );
+        assert_eq!(peer_client_text(&peer(None, true)), "Encrypted");
+        assert_eq!(peer_client_text(&peer(None, false)), "");
     }
 
     /// #39: a .torrent's web address, by its path, the name the browser gave or its type.

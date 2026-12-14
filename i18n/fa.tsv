@@ -1621,6 +1621,10 @@
 #. title of the folder picker of the category dialog
 #. Import settings: a category's folder (Options → Save to)
 	Category folder	پوشهٔ دسته‌بندی
+#. message or event log entry in the main window
+#. title of an error preparing the download category folders
+#, machine
+	Category folders	پوشه‌های دسته‌بندی
 #. text in categories.rs
 #, machine
 	Category properties	ویژگی‌های دسته
@@ -2177,6 +2181,11 @@
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: the proxy set in Options ({proxy}, its address) didn't let MDM connect
 #, machine
 	could not connect through the proxy {proxy}	اتصال از طریق پراکسی {proxy} امکان‌پذیر نبود
+#. text in categories.rs
+#. a category folder couldn't be created; {folder} is its path, {error} is the system's explanation
+#. {error} = an error message (keep the braces as they are)
+#, machine
+	Could not create {folder}: {error}	ایجاد {folder} امکان‌پذیر نبود: {error}
 #. text in errors.rs
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: its server ({host}) couldn't be reached
 #. {host} = a server name such as "example.com" (keep the braces as they are)
@@ -11496,6 +11505,8 @@ extension	All	همه
 #. command in the menu of the download button over a video: opens the app's Download video window, with every quality and the subtitles
 #. the trailing ... means it is still going on: keep it
 extension	All qualities and subtitles...	همه کیفیت‌ها و زیرنویس‌ها...
+#, machine
+extension	Allow on all sites	اجازه در همه سایت‌ها
 #. text in the browser extension
 #. choice under Send downloads to: an MDM running on another computer of the network, such as a home server; keep the name Mister Download Manager as it is
 #, machine
@@ -11776,6 +11787,10 @@ extension	It's smaller than the minimum size in Options → File types.	اندا
 #, machine
 extension	Its address is in Options → File types, addresses left to the browser.	آدرس آن در گزینه‌ها ← انواع فایل، آدرس‌های واگذارشده به مرورگر است.
 #. text in the browser extension
+#. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
+#, machine
+extension	Its downloads go to the browser until you turn this off or close the browser	بارگیری‌های آن تا وقتی این را خاموش کنید یا مرورگر را ببندید به مرورگر می‌روند
+#. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
 extension	Its file is no longer where it was saved (moved or deleted).	فایل آن دیگر در محل ذخیره شده نیست (منتقل یا حذف شده است).
@@ -12035,6 +12050,11 @@ extension	Pause	مکث
 #, machine
 extension	Pause it first.	ابتدا آن را متوقف کنید.
 #. text in the browser extension
+#. switch at the top of the toolbar button's popup: on, this web site's downloads go to the browser's own download manager for now (until the switch is turned off or the browser is closed); the site name follows
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+#, machine
+extension	Pause on {site}	توقف در {site}
+#. text in the browser extension
 #. screen readers' name of a running download's Pause button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Pause {file}	توقف {file}
@@ -12043,6 +12063,10 @@ extension	Pause {file}	توقف {file}
 #. a download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): stopped by the user, can be resumed; short
 #, machine
 extension	Paused	مکث شد
+#. text in the browser extension
+#. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
+#, machine
+extension	Paused on this site: its downloads stay with the browser	در این سایت متوقف شد: بارگیری‌های آن در مرورگر می‌مانند
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
@@ -12148,6 +12172,10 @@ extension	Show all downloads	نمایش همه بارگیری‌ها
 #, machine
 extension	Show in folder	نمایش در پوشه
 #. text in the browser extension
+#. Option in the toolbar button's popup, off by default: the Download video button also shows over YouTube's miniplayer (the small player in a corner of the page while you browse other videos)
+#, machine
+extension	Show the download button over YouTube's miniplayer	نمایش دکمه بارگیری روی پخش‌کننده کوچک YouTube
+#. text in the browser extension
 #. screen readers' name of a download's Show in folder button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Show {file} in folder	نمایش {file} در پوشه
@@ -12238,6 +12266,8 @@ extension	The {count} finished downloads go off the list. Their files stay where
 #. note at the top of the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when downloads go to another Mister Download Manager (a server): the buttons that need the file on this computer are not offered; keep the name Mister Download Manager as it is
 #, machine
 extension	These are the downloads of the Mister Download Manager at {server}. Open their files there.	این‌ها بارگیری‌های Mister Download Manager در {server} هستند. فایل‌هایشان را آنجا باز کنید.
+#, machine
+extension	This browser doesn't let Mister Download Manager read web sites yet, so their downloads stay with the browser.	این مرورگر هنوز به Mister Download Manager اجازه نمی‌دهد وب‌سایت‌ها را بخواند، بنابراین بارگیری‌های آن‌ها در مرورگر می‌ماند.
 #. text in the browser extension
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
@@ -12302,6 +12332,14 @@ extension	Use advanced browser integration is off in Options → General.	«اس
 #. tab above the list of qualities in the menu under the download button over a video: the choices that include picture (video with sound); short, one word
 #, machine
 extension	Video	ویدیو
+#. text in the browser extension
+#. Heading in the toolbar button's popup, This page tab: the page's video with its qualities (1080p, 720p, audio only...) to download, as the Download video button's menu lists them
+#, machine
+extension	Video on this page	ویدیوی این صفحه
+#. text in the browser extension
+#. chip in the menu of the download button over a video, filtering the list of qualities: show only the picture without its sound (a video file with no audio track); also the caption above those lines; short
+#, machine
+extension	Video only, no sound	فقط ویدیو، بدون صدا
 #. text in the browser extension
 #. pairing failed: codes tried too fast
 #, machine

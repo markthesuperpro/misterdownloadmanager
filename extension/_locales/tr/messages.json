@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "Duraklatıldı: indirmeler tarayıcıda kalır"
   },
+  "status_site_paused": {
+    "message": "Bu sitede duraklatıldı: indirmeleri tarayıcıda kalır"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager yüklü değil veya tarayıcı entegrasyonu ayarlanmadı"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "$site$ sitesinde duraklat",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "Bunu kapatana veya tarayıcıyı kapatana kadar indirmeleri tarayıcıya gider"
+  },
   "popup_open": {
     "message": "Mister Download Manager uygulamasını aç"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Chrome Web Mağazası'ndan ekle"
+  },
+  "popup_access": {
+    "message": "Bu tarayıcı henüz Mister Download Manager'ın web sitelerini okumasına izin vermiyor, bu yüzden onların indirmeleri tarayıcıda kalıyor."
+  },
+  "popup_access_allow": {
+    "message": "Tüm sitelerde izin ver"
   },
   "popup_store_firefox": {
     "message": "addons.mozilla.org adresinden ekle"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "Tam ekrandayken indirme düğmesini gizle"
+  },
+  "popup_video_miniplayer": {
+    "message": "İndirme düğmesini YouTube mini oynatıcısının üzerinde göster"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "Sayfa tam ekrandayken videolarda “Video indir” düğmesi görünmez"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "Yalnızca ses"
   },
+  "video_filter_silent": {
+    "message": "Yalnızca video, ses yok"
+  },
   "video_filter_kind": {
     "message": "Göster"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "Yok"
+  },
+  "popup_video_qualities": {
+    "message": "Bu sayfadaki video"
   }
 }

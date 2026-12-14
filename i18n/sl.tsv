@@ -1643,6 +1643,10 @@
 #. Import settings: a category's folder (Options → Save to)
 #, machine
 	Category folder	Mapa kategorije
+#. message or event log entry in the main window
+#. title of an error preparing the download category folders
+#, machine
+	Category folders	Mape kategorij
 #. text in categories.rs
 #, machine
 	Category properties	Lastnosti kategorije
@@ -2200,6 +2204,11 @@
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: the proxy set in Options ({proxy}, its address) didn't let MDM connect
 #, machine
 	could not connect through the proxy {proxy}	Povezava prek posrednika {proxy} ni bila mogoča
+#. text in categories.rs
+#. a category folder couldn't be created; {folder} is its path, {error} is the system's explanation
+#. {error} = an error message (keep the braces as they are)
+#, machine
+	Could not create {folder}: {error}	Mape {folder} ni bilo mogoče ustvariti: {error}
 #. text in errors.rs
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: its server ({host}) couldn't be reached
 #. {host} = a server name such as "example.com" (keep the braces as they are)
@@ -11521,6 +11530,8 @@ extension	All	Vsi
 #. the trailing ... means it is still going on: keep it
 #, machine
 extension	All qualities and subtitles...	Vse kakovosti in podnapisi...
+#, machine
+extension	Allow on all sites	Dovoli na vseh spletnih mestih
 #. text in the browser extension
 #. choice under Send downloads to: an MDM running on another computer of the network, such as a home server; keep the name Mister Download Manager as it is
 #, machine
@@ -11807,6 +11818,10 @@ extension	It's smaller than the minimum size in Options → File types.	Manjša 
 #, machine
 extension	Its address is in Options → File types, addresses left to the browser.	Njen naslov je v Možnosti → Vrste datotek, naslovi, prepuščeni brskalniku.
 #. text in the browser extension
+#. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
+#, machine
+extension	Its downloads go to the browser until you turn this off or close the browser	Njegovi prenosi gredo v brskalnik, dokler tega ne izklopite ali zaprete brskalnika
+#. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
 extension	Its file is no longer where it was saved (moved or deleted).	Datoteka ni več shranjena na prejšnji lokaciji (premaknjena ali izbrisana).
@@ -12071,6 +12086,11 @@ extension	Pause	Začasno ustavi
 #, machine
 extension	Pause it first.	Najprej ga začasno ustavite.
 #. text in the browser extension
+#. switch at the top of the toolbar button's popup: on, this web site's downloads go to the browser's own download manager for now (until the switch is turned off or the browser is closed); the site name follows
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+#, machine
+extension	Pause on {site}	Začasno ustavi na {site}
+#. text in the browser extension
 #. screen readers' name of a running download's Pause button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Pause {file}	Začasno ustavi {file}
@@ -12079,6 +12099,10 @@ extension	Pause {file}	Začasno ustavi {file}
 #. a download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): stopped by the user, can be resumed; short
 #, machine
 extension	Paused	Začasno ustavljeno
+#. text in the browser extension
+#. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
+#, machine
+extension	Paused on this site: its downloads stay with the browser	Na tem spletnem mestu začasno ustavljeno: njegovi prenosi ostanejo v brskalniku
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
@@ -12188,6 +12212,10 @@ extension	Show all downloads	Prikaži vse prenose
 #, machine
 extension	Show in folder	Prikaži v mapi
 #. text in the browser extension
+#. Option in the toolbar button's popup, off by default: the Download video button also shows over YouTube's miniplayer (the small player in a corner of the page while you browse other videos)
+#, machine
+extension	Show the download button over YouTube's miniplayer	Prikaži gumb za prenos nad mini predvajalnikom YouTube
+#. text in the browser extension
 #. screen readers' name of a download's Show in folder button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Show {file} in folder	Prikaži {file} v mapi
@@ -12278,6 +12306,8 @@ extension	The {count} finished downloads go off the list. Their files stay where
 #. note at the top of the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when downloads go to another Mister Download Manager (a server): the buttons that need the file on this computer are not offered; keep the name Mister Download Manager as it is
 #, machine
 extension	These are the downloads of the Mister Download Manager at {server}. Open their files there.	To so prenosi aplikacije Mister Download Manager na strežniku {server}. Odprite njihove datoteke tam.
+#, machine
+extension	This browser doesn't let Mister Download Manager read web sites yet, so their downloads stay with the browser.	Ta brskalnik Mister Download Managerju še ne dovoli branja spletnih mest, zato njihovi prenosi ostanejo v brskalniku.
 #. text in the browser extension
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
@@ -12343,6 +12373,14 @@ extension	Use advanced browser integration is off in Options → General.	Uporab
 #. tab above the list of qualities in the menu under the download button over a video: the choices that include picture (video with sound); short, one word
 #, machine
 extension	Video	Video
+#. text in the browser extension
+#. Heading in the toolbar button's popup, This page tab: the page's video with its qualities (1080p, 720p, audio only...) to download, as the Download video button's menu lists them
+#, machine
+extension	Video on this page	Videoposnetek na tej strani
+#. text in the browser extension
+#. chip in the menu of the download button over a video, filtering the list of qualities: show only the picture without its sound (a video file with no audio track); also the caption above those lines; short
+#, machine
+extension	Video only, no sound	Samo video, brez zvoka
 #. text in the browser extension
 #. pairing failed: codes tried too fast
 #, machine

@@ -1643,6 +1643,10 @@
 #. Import settings: a category's folder (Options → Save to)
 #, machine
 	Category folder	வகை கோப்புறை
+#. message or event log entry in the main window
+#. title of an error preparing the download category folders
+#, machine
+	Category folders	வகைக் கோப்புறைகள்
 #. text in categories.rs
 #, machine
 	Category properties	வகை பண்புகள்
@@ -2200,6 +2204,11 @@
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: the proxy set in Options ({proxy}, its address) didn't let MDM connect
 #, machine
 	could not connect through the proxy {proxy}	{proxy} ப்ராக்ஸி வழியாக இணைக்க முடியவில்லை
+#. text in categories.rs
+#. a category folder couldn't be created; {folder} is its path, {error} is the system's explanation
+#. {error} = an error message (keep the braces as they are)
+#, machine
+	Could not create {folder}: {error}	{folder} கோப்புறையை உருவாக்க முடியவில்லை: {error}
 #. text in errors.rs
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: its server ({host}) couldn't be reached
 #. {host} = a server name such as "example.com" (keep the braces as they are)
@@ -11521,6 +11530,8 @@ extension	All	அனைத்தும்
 #. the trailing ... means it is still going on: keep it
 #, machine
 extension	All qualities and subtitles...	அனைத்துத் தரங்களும் வசனங்களும்...
+#, machine
+extension	Allow on all sites	எல்லா தளங்களிலும் அனுமதி
 #. text in the browser extension
 #. choice under Send downloads to: an MDM running on another computer of the network, such as a home server; keep the name Mister Download Manager as it is
 #, machine
@@ -11807,6 +11818,10 @@ extension	It's smaller than the minimum size in Options → File types.	வி�
 #, machine
 extension	Its address is in Options → File types, addresses left to the browser.	அதன் முகவரி விருப்பத்தேர்வுகள் → கோப்பு வகைகள், உலாவியில் விடப்பட்ட முகவரிகளில் உள்ளது.
 #. text in the browser extension
+#. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
+#, machine
+extension	Its downloads go to the browser until you turn this off or close the browser	இதை அணைக்கும் வரை அல்லது உலாவியை மூடும் வரை அதன் பதிவிறக்கங்கள் உலாவிக்குச் செல்லும்
+#. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
 extension	Its file is no longer where it was saved (moved or deleted).	அதன் கோப்பு சேமிக்கப்பட்ட இடத்தில் இல்லை (நகர்த்தப்பட்டது அல்லது நீக்கப்பட்டது).
@@ -12071,6 +12086,11 @@ extension	Pause	இடைநிறுத்து
 #, machine
 extension	Pause it first.	முதலில் இடைநிறுத்தவும்.
 #. text in the browser extension
+#. switch at the top of the toolbar button's popup: on, this web site's downloads go to the browser's own download manager for now (until the switch is turned off or the browser is closed); the site name follows
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+#, machine
+extension	Pause on {site}	{site} இல் இடைநிறுத்து
+#. text in the browser extension
 #. screen readers' name of a running download's Pause button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Pause {file}	{file}ஐ இடைநிறுத்து
@@ -12079,6 +12099,10 @@ extension	Pause {file}	{file}ஐ இடைநிறுத்து
 #. a download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): stopped by the user, can be resumed; short
 #, machine
 extension	Paused	இடைநிறுத்தப்பட்டது
+#. text in the browser extension
+#. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
+#, machine
+extension	Paused on this site: its downloads stay with the browser	இந்தத் தளத்தில் இடைநிறுத்தப்பட்டது: அதன் பதிவிறக்கங்கள் உலாவியிலேயே இருக்கும்
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
@@ -12188,6 +12212,10 @@ extension	Show all downloads	அனைத்துப் பதிவிறக�
 #, machine
 extension	Show in folder	கோப்புறையில் காட்டு
 #. text in the browser extension
+#. Option in the toolbar button's popup, off by default: the Download video button also shows over YouTube's miniplayer (the small player in a corner of the page while you browse other videos)
+#, machine
+extension	Show the download button over YouTube's miniplayer	YouTube இன் சிறு பிளேயர் மீது பதிவிறக்க பொத்தானைக் காட்டு
+#. text in the browser extension
 #. screen readers' name of a download's Show in folder button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Show {file} in folder	{file}ஐ கோப்புறையில் காட்டு
@@ -12278,6 +12306,8 @@ extension	The {count} finished downloads go off the list. Their files stay where
 #. note at the top of the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when downloads go to another Mister Download Manager (a server): the buttons that need the file on this computer are not offered; keep the name Mister Download Manager as it is
 #, machine
 extension	These are the downloads of the Mister Download Manager at {server}. Open their files there.	இவை {server} இல் உள்ள Mister Download Manager இன் பதிவிறக்கங்கள். அவற்றின் கோப்புகளை அங்கே திறக்கவும்.
+#, machine
+extension	This browser doesn't let Mister Download Manager read web sites yet, so their downloads stay with the browser.	இந்த உலாவி இன்னும் Mister Download Manager-ஐ இணையதளங்களைப் படிக்க அனுமதிக்கவில்லை, எனவே அவற்றின் பதிவிறக்கங்கள் உலாவியிலேயே இருக்கும்.
 #. text in the browser extension
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
@@ -12343,6 +12373,14 @@ extension	Use advanced browser integration is off in Options → General.	மே
 #. tab above the list of qualities in the menu under the download button over a video: the choices that include picture (video with sound); short, one word
 #, machine
 extension	Video	வீடியோ
+#. text in the browser extension
+#. Heading in the toolbar button's popup, This page tab: the page's video with its qualities (1080p, 720p, audio only...) to download, as the Download video button's menu lists them
+#, machine
+extension	Video on this page	இந்தப் பக்கத்தில் உள்ள வீடியோ
+#. text in the browser extension
+#. chip in the menu of the download button over a video, filtering the list of qualities: show only the picture without its sound (a video file with no audio track); also the caption above those lines; short
+#, machine
+extension	Video only, no sound	வீடியோ மட்டும், ஒலி இல்லாமல்
 #. text in the browser extension
 #. pairing failed: codes tried too fast
 #, machine

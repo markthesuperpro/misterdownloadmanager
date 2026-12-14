@@ -2,9 +2,10 @@
 //! with IDM's header behaviour: drag a header to reorder columns, drag a border to resize, click
 //! to sort, right-click to choose columns.
 
-use egui::{Color32, CursorIcon, Pos2, Rect, Sense, Ui, pos2};
+use egui::{Color32, Pos2, Rect, Sense, Ui, pos2};
 
 use crate::chrome::{IconKey, ShellIcons};
+use crate::columns;
 use crate::scrollbar;
 use crate::selection::Pick;
 use crate::theme::themed;
@@ -174,9 +175,7 @@ const DEFAULT_VISIBLE: [bool; COLS] = [
     false,
 ];
 
-const MIN_WIDTH: f32 = 16.0;
-/// How far from a separator a press grabs it for resizing.
-const GRIP: f32 = 4.0;
+use crate::columns::MIN_WIDTH;
 /// Pointer travel before a header press becomes a column drag, and a press on a row a drag of its
 /// files out of the list.
 const DRAG_START: f32 = 5.0;
@@ -201,35 +200,52 @@ pub fn filter_values(col: usize) -> Option<&'static [&'static str]> {
     }
 }
 
-/// The value a row has for a value-list column.
-fn row_value(row: &Row, col: usize) -> &str {
-    match col {
-        1 if row.queued => "In a queue",
-        1 => "Not in a queue",
-        3 => row.status_group,
-        c => &row.cells[c],
-    }
-}
-
 /// Does the row pass every column filter? A hidden column's filter is kept but doesn't filter
 /// (nothing on screen would say why rows are missing).
+#[cfg(test)]
 pub fn matches(st: &ListState, row: &Row) -> bool {
-    st.filters.iter().enumerate().all(|(c, f)| match f {
-        _ if !st.visible[c] => true,
-        None => true,
-        Some(Filter::Values(keep)) => keep.contains(&row_value(row, c)),
-        Some(Filter::Text(t)) => row.cells[c].to_lowercase().contains(&t.to_lowercase()),
+    matches_by(st, row.queued, row.status_group, |c| {
+        std::borrow::Cow::Borrowed(&row.cells[c])
     })
 }
 
+/// Does a row not made yet pass every column filter (#2726)? `queued` and `status_group` as its
+/// [`Row`] would have them, and `cell` its text in a data slot, asked only for the columns
+/// filtered. A hidden column's filter is kept but doesn't filter.
+pub fn matches_by<'a>(
+    st: &ListState,
+    queued: bool,
+    status_group: &str,
+    cell: impl Fn(usize) -> std::borrow::Cow<'a, str>,
+) -> bool {
+    st.filters.iter().enumerate().all(|(c, f)| match f {
+        _ if !st.visible[c] => true,
+        None => true,
+        // The value a row has for a value-list column.
+        Some(Filter::Values(keep)) => match c {
+            1 => keep.contains(&if queued {
+                "In a queue"
+            } else {
+                "Not in a queue"
+            }),
+            3 => keep.contains(&status_group),
+            c => keep.contains(&cell(c).as_ref()),
+        },
+        Some(Filter::Text(t)) => cell(c).to_lowercase().contains(&t.to_lowercase()),
+    })
+}
+
+/// Does any column filter apply (one on a column shown)?
+pub fn filtering(st: &ListState) -> bool {
+    st.filters
+        .iter()
+        .enumerate()
+        .any(|(c, f)| f.is_some() && st.visible[c])
+}
+
+/// A press on a header, and the move it becomes (a border's drag is [`columns::Resize`]).
 #[derive(Clone, Copy)]
 enum HeaderDrag {
-    /// Resizing column `col` (data slot) from `width` at pointer `x0`.
-    Resize {
-        col: usize,
-        width: f32,
-        x0: f32,
-    },
     /// A press on column `col` at `x0`; becomes a move once it travels.
     Press {
         col: usize,
@@ -253,6 +269,8 @@ pub struct ListState {
     /// Horizontal scroll in px.
     pub hscroll: f32,
     drag: Option<HeaderDrag>,
+    /// A column border being dragged (the shared header borders, columns.rs).
+    resize: Option<columns::Resize>,
     /// The list has the keys: the selection in its colour (grey while it hasn't).
     focused: bool,
     /// Bring this row into view on the next frame (Find).
@@ -289,6 +307,7 @@ impl Default for ListState {
             scroll: 0.0,
             hscroll: 0.0,
             drag: None,
+            resize: None,
             // The list has the keys from the start (as Explorer's does), not after a click.
             focused: true,
             scroll_to: None,
@@ -463,6 +482,7 @@ impl ListState {
     }
 }
 
+#[derive(Clone)]
 pub struct Row {
     /// What the Status filter sees: Downloading, Stopped, Waiting, Complete or Error.
     pub status_group: &'static str,
@@ -491,6 +511,41 @@ pub struct Row {
     pub missing: bool,
 }
 
+/// The rows the list shows, made as it draws them (#2726): a frame makes the rows on screen and
+/// those a screen reader reaches ([`winui::reachable_rows`]), never one for every download, so a
+/// list of thousands draws as fast as a short one.
+pub trait Rows {
+    /// How many rows the list has.
+    fn len(&self) -> usize;
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+    /// Row `i`, made now.
+    fn row(&self, i: usize) -> Row;
+    /// Row `i`'s File Name (typing a name looks through every row's).
+    fn name(&self, i: usize) -> std::borrow::Cow<'_, str>;
+    /// Row `i`'s text in data slot `col` (fitting a column to its widest text measures every
+    /// row's).
+    fn cell(&self, i: usize, col: usize) -> String {
+        std::mem::take(&mut self.row(i).cells[col])
+    }
+}
+
+impl Rows for Vec<Row> {
+    fn len(&self) -> usize {
+        Vec::len(self)
+    }
+    fn row(&self, i: usize) -> Row {
+        self[i].clone()
+    }
+    fn name(&self, i: usize) -> std::borrow::Cow<'_, str> {
+        std::borrow::Cow::Borrowed(&self[i].cells[0])
+    }
+    fn cell(&self, i: usize, col: usize) -> String {
+        self[i].cells[col].clone()
+    }
+}
+
 #[derive(Default)]
 pub struct ListResponse {
     /// The rows' area (under the header, inside the scroll bars), English: where an empty
@@ -502,9 +557,10 @@ pub struct ListResponse {
     pub pick: Option<Pick>,
     /// Double-click on this row.
     pub double_clicked: Option<usize>,
-    /// The selected rows were dragged, from this one (#1210): their files go out, as Explorer's
-    /// do (the app decides what they carry). A row not selected is selected first.
-    pub drag_out: Option<usize>,
+    /// The selected rows were dragged, from this one: onto a queue in the Categories pane while
+    /// the pointer stays in the window (#2692), their files out of it as Explorer's go once it
+    /// leaves (#1210). The app follows the drag from here. A row not selected is selected first.
+    pub drag_rows: Option<usize>,
     /// Enter on the focused row (Open, as its menu says, whatever a double-click does).
     pub enter: Option<usize>,
     /// Alt+Enter: the focused row's Properties.
@@ -529,7 +585,7 @@ pub struct ListResponse {
 fn keyboard(
     ui: &Ui,
     st: &mut ListState,
-    rows: &[Row],
+    rows: &dyn Rows,
     focus: Option<usize>,
     client_h: f32,
     out: &mut ListResponse,
@@ -632,7 +688,7 @@ fn keyboard(
         };
         if let Some(i) = (0..n)
             .map(|k| (from + k) % n)
-            .find(|i| rows[*i].cells[0].to_lowercase().starts_with(&prefix))
+            .find(|i| rows.name(*i).to_lowercase().starts_with(&prefix))
         {
             out.pick = Some(Pick::Only(i));
             st.scroll_to = Some(i);
@@ -654,7 +710,7 @@ pub fn show(
     ui: &mut Ui,
     outer: Rect,
     st: &mut ListState,
-    rows: &[Row],
+    rows: &dyn Rows,
     selected: &[bool],
     focus: Option<usize>,
     icons: &mut ShellIcons,
@@ -743,65 +799,50 @@ pub fn show(
     );
     let pointer = ui.ctx().pointer_interact_pos().map(english);
     let cols = spans(st);
-    let near_sep = |x: f32| {
-        cols.iter()
-            .find(|(_, _, x1)| (x - (x1 + 0.5)).abs() <= GRIP)
-            .map(|s| s.0)
-    };
-    if let Some(pp) = hresp.hover_pos().map(english)
-        && near_sep(pp.x).is_some()
-    {
-        ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+    // Its borders (the shared piece, columns.rs): a drag resizes, a double-click fits the column
+    // to the widest of its title and cells (as in Explorer).
+    let borders = columns::borders(
+        ui,
+        "downloads",
+        &hresp,
+        &cols,
+        &mut st.widths,
+        &mut st.resize,
+        |col| fit_width(&p, &font, col, rows),
+    );
+    if let Some(col) = borders.changed() {
+        st.status_fits &= col != STATUS;
     }
-    // Resize or move is decided where the button went down: a drag is only recognised after the
-    // pointer has travelled a few pixels, by then off a border's grip (user report 2026-10-29:
-    // dragging a border moved the column instead of resizing it).
+    if borders.fitted.is_some() {
+        st.drag = None;
+    }
+    // A press off a border may become a move. Resize or move is decided where the button went
+    // down: a drag is only recognised after the pointer has travelled a few pixels, by then off a
+    // border's grip (user report 2026-10-29: dragging a border moved the column instead of
+    // resizing it).
     if hresp.drag_started()
+        && !borders.started
         && let Some(pp) = ui
             .input(|i| i.pointer.press_origin())
             .map(english)
             .or(pointer)
     {
-        st.drag = match near_sep(pp.x) {
-            Some(col) => Some(HeaderDrag::Resize {
-                col,
-                width: st.widths[col],
+        st.drag = cols
+            .iter()
+            .find(|(_, x0, x1)| pp.x >= *x0 && pp.x <= *x1)
+            .map(|(col, _, _)| HeaderDrag::Press {
+                col: *col,
                 x0: pp.x,
-            }),
-            None => cols
-                .iter()
-                .find(|(_, x0, x1)| pp.x >= *x0 && pp.x <= *x1)
-                .map(|(col, _, _)| HeaderDrag::Press {
-                    col: *col,
-                    x0: pp.x,
-                }),
-        };
+            });
     }
-    if let (Some(drag), Some(pp)) = (st.drag, pointer) {
-        match drag {
-            HeaderDrag::Resize { col, width, x0 } => {
-                ui.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
-                st.widths[col] = (width + pp.x - x0).round().max(MIN_WIDTH);
-                st.status_fits &= col != STATUS;
-            }
-            HeaderDrag::Press { col, x0 } if (pp.x - x0).abs() >= DRAG_START => {
-                let start = cols.iter().find(|s| s.0 == col).map_or(x0, |s| s.1);
-                st.drag = Some(HeaderDrag::Move {
-                    col,
-                    grab: x0 - start,
-                });
-            }
-            _ => {}
-        }
-    }
-    // A double-click on a border fits the column to the widest of its title and cells (as in
-    // Explorer).
-    if hresp.double_clicked()
-        && let Some(col) = pointer.and_then(|pp| near_sep(pp.x))
+    if let (Some(HeaderDrag::Press { col, x0 }), Some(pp)) = (st.drag, pointer)
+        && (pp.x - x0).abs() >= DRAG_START
     {
-        st.widths[col] = fit_width(&p, &font, col, rows);
-        st.status_fits &= col != STATUS;
-        st.drag = None;
+        let start = cols.iter().find(|s| s.0 == col).map_or(x0, |s| s.1);
+        st.drag = Some(HeaderDrag::Move {
+            col,
+            grab: x0 - start,
+        });
     }
     if hresp.drag_stopped() {
         if let (Some(HeaderDrag::Move { col, .. }), Some(pp)) = (st.drag, pointer) {
@@ -833,7 +874,7 @@ pub fn show(
     if hresp.clicked()
         && funnel_click.is_none()
         && let Some(pp) = pointer
-        && near_sep(pp.x).is_none()
+        && columns::border_at(&cols, pp.x).is_none()
         && let Some((col, ..)) = cols.iter().find(|(_, x0, x1)| pp.x >= *x0 && pp.x <= *x1)
     {
         // Ascending → descending → unsorted (order of addition).
@@ -858,7 +899,7 @@ pub fn show(
         let hovered = hresp
             .hover_pos()
             .map(english)
-            .is_some_and(|h| h.x >= *x0 && h.x <= *x1 && st.drag.is_none());
+            .is_some_and(|h| h.x >= *x0 && h.x <= *x1 && st.drag.is_none() && st.resize.is_none());
         // The column under the pointer, and pressed while the mouse button is held on it (as
         // Windows' headers); the shared tint (winui::subtle_fill).
         let state = match (hovered, hresp.is_pointer_button_down_on()) {
@@ -927,7 +968,7 @@ pub fn show(
         let full = crate::i18n::tc("column", TITLES[*c]);
         let label = winui::ellipsize(&p, &font, full, x1 - x0 - 10.0 - arrow_room);
         // A cut title shows whole under the pointer; the one-letter Q says what it is.
-        if hovered && st.drag.is_none() {
+        if hovered {
             let tip = if TITLES[*c] == "Q" {
                 // i18n: tooltip of the narrow "Q" column's title
                 Some(crate::i18n::tc("column", "Queue"))
@@ -942,7 +983,14 @@ pub fn show(
             *x0..=*x1,
             ct..=ct + header_h(),
         )));
-        text_font(&clip, font.clone(), x0 + 6.0, ct + 15.0, &label, TEXT());
+        text_font(
+            &clip,
+            font.clone(),
+            x0 + 6.0,
+            ct + columns::TITLE_BASELINE,
+            &label,
+            TEXT(),
+        );
     }
 
     // ---- body ------------------------------------------------------------------------------
@@ -1096,9 +1144,18 @@ pub fn show(
     } else {
         0..0
     };
+    // The rows this frame needs, made once: those in view and those a screen reader reaches.
+    let needed = if reach.is_empty() {
+        first..first + visible
+    } else {
+        reach.start.min(first)..reach.end.max(first + visible)
+    };
+    let needed = needed.start.min(rows.len())..needed.end.min(rows.len());
+    let made: Vec<Row> = needed.clone().map(|i| rows.row(i)).collect();
+    let row_at = |idx: usize| idx.checked_sub(needed.start).and_then(|k| made.get(k));
     let expose_out_of_view = |range: std::ops::Range<usize>| {
         for idx in range {
-            if let Some(row) = rows.get(idx) {
+            if let Some(row) = row_at(idx) {
                 expose_row(idx, row, selected.get(idx).copied().unwrap_or(false));
             }
         }
@@ -1107,7 +1164,7 @@ pub fn show(
     for k in 0..visible {
         let idx = first + k;
         let top = body_top + k as f32 * row_h() - offset;
-        if let Some(row) = rows.get(idx) {
+        if let Some(row) = row_at(idx) {
             let picked = selected.get(idx).copied().unwrap_or(false);
             expose_row(idx, row, picked);
             // The download's progress as a progress bar of its own (#1190, #1406): the same node
@@ -1318,7 +1375,7 @@ pub fn show(
             &top,
             font.clone(),
             ghost.left() + 6.0,
-            ct + 15.0,
+            ct + columns::TITLE_BASELINE,
             crate::i18n::tc("column", TITLES[col]),
             TEXT(),
         );
@@ -1434,9 +1491,9 @@ pub fn show(
         out.context = Some((focus, pos2(winui::mx(at.x), at.y)));
     }
 
-    // A drag from a row carries the selected rows' files out of the window, as from Explorer's
-    // list (#1210): from a row not selected, that row is selected first (Ctrl adds it), as a list
-    // view selects on the press. It goes once the pointer has moved a few pixels with the button
+    // A drag from a row takes the selected rows onto a queue (#2692), or their files out of the
+    // window as from Explorer's list (#1210): from a row not selected, that row is selected first
+    // (Ctrl adds it), as a list view selects on the press. It goes once the pointer has moved a few pixels with the button
     // held, so a click still selects and a double-click opens.
     if resp.drag_started()
         && let Some(origin) = ui.input(|i| i.pointer.press_origin()).map(english)
@@ -1457,7 +1514,7 @@ pub fn show(
             st.row_press = None;
         } else if pointer.is_some_and(|pp| pp.distance(origin) >= DRAG_START) {
             st.row_press = None;
-            out.drag_out = Some(row);
+            out.drag_rows = Some(row);
         }
     }
 
@@ -1526,14 +1583,13 @@ pub fn show(
 /// an English window, a Latin one left to right in an Arabic window), a date left to right. The
 /// cut happens inside the isolate, so the "..." ends the name.
 /// The width that shows column `col`'s title and every cell whole (its icon, its padding).
-fn fit_width(p: &egui::Painter, font: &egui::FontId, col: usize, rows: &[Row]) -> f32 {
+fn fit_width(p: &egui::Painter, font: &egui::FontId, col: usize, rows: &dyn Rows) -> f32 {
     let measure = |s: &str| winui::text_width_font(p, font.clone(), s);
     // The title, with room for the sort arrow and the filter funnel.
     let title = measure(crate::i18n::tc("column", TITLES[col])) + 6.0 + 24.0;
     let lead = if col == 0 { 22.0 } else { 6.0 };
-    let cells = rows
-        .iter()
-        .map(|r| lead + measure(&cell_text(col, crate::i18n::t(&r.cells[col]))) + 8.0)
+    let cells = (0..rows.len())
+        .map(|i| lead + measure(&cell_text(col, crate::i18n::t(&rows.cell(i, col)))) + 8.0)
         .fold(0.0, f32::max);
     match col {
         // The queue icon and the source chip have their own sizes.
@@ -2565,5 +2621,101 @@ mod tests {
         let list = egui::Id::unique("download-list").accesskit_id();
         pass(&mut st, Some(0), vec![ask(list, Action::Focus)]);
         assert!(st.has_keys());
+    }
+
+    /// A list of 10,000 rows makes only the rows it draws in a frame (#2726), and those a screen
+    /// reader reaches when one is on: never every row. Scrolled to its end, it draws the last.
+    #[test]
+    fn a_long_list_makes_only_the_rows_it_draws() {
+        use crate::chrome::{IconKey, ShellIcons};
+        use std::cell::RefCell;
+        struct Counted {
+            made: RefCell<Vec<usize>>,
+        }
+        impl Rows for Counted {
+            fn len(&self) -> usize {
+                10_000
+            }
+            fn row(&self, i: usize) -> Row {
+                self.made.borrow_mut().push(i);
+                Row {
+                    status_group: "Complete",
+                    status_icon: crate::icons::StatusIcon::Complete,
+                    warned: false,
+                    icon: IconKey::Silk("page_white"),
+                    queued: false,
+                    cells: std::array::from_fn(|c| match c {
+                        0 => format!("file-{i:05}.zip"),
+                        STATUS => "Complete".to_owned(),
+                        _ => String::new(),
+                    }),
+                    status_whole: None,
+                    private: None,
+                    missing: false,
+                    rate_tip: None,
+                    progress: None,
+                }
+            }
+            fn name(&self, i: usize) -> std::borrow::Cow<'_, str> {
+                format!("file-{i:05}.zip").into()
+            }
+        }
+        for reader in [false, true] {
+            let ctx = egui::Context::default();
+            let mut defs = egui::FontDefinitions::default();
+            winui::install_fonts(&mut defs, None);
+            ctx.set_fonts(defs);
+            if reader {
+                ctx.enable_accesskit();
+            }
+            let rows = Counted {
+                made: RefCell::new(Vec::new()),
+            };
+            let selected = vec![false; rows.len()];
+            let mut st = ListState::default();
+            let mut icons = ShellIcons;
+            let mut visible = 0..0;
+            for scroll in [0.0, f32::MAX] {
+                st.scroll = scroll;
+                rows.made.borrow_mut().clear();
+                let input = egui::RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(900.0, 400.0))),
+                    ..Default::default()
+                };
+                let mut out = ctx.run_ui(input, |ui| {
+                    let outer = Rect::from_min_size(pos2(10.0, 10.0), egui::vec2(860.0, 300.0));
+                    let r = show(
+                        ui,
+                        outer,
+                        &mut st,
+                        &rows,
+                        &selected,
+                        None,
+                        &mut icons,
+                        &|_| String::new(),
+                    );
+                    visible = r.visible_rows;
+                });
+                out.textures_delta.clear();
+                let made = rows.made.borrow();
+                let most = if reader {
+                    winui::A11Y_ROWS + visible.len()
+                } else {
+                    visible.len()
+                };
+                assert!(!visible.is_empty(), "reader {reader}: no rows drawn");
+                assert!(
+                    made.len() <= most,
+                    "reader {reader}: {} rows made for {} drawn",
+                    made.len(),
+                    visible.len()
+                );
+                assert!(visible.clone().all(|i| made.contains(&i)), "{visible:?}");
+            }
+            assert_eq!(
+                visible.end, 10_000,
+                "scrolled to the end, the last row shows"
+            );
+        }
     }
 }

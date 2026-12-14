@@ -62,8 +62,9 @@ images located on this web page**. Untick it to pick them with the page's links.
 ## Installed from the store, kept up to date
 
 Install MDM with its setup and keep **Set up browser integration** ticked. Then add the
-extension: Firefox 140 or later takes it from addons.mozilla.org, and Chrome, Edge, Brave, Opera
-and Vivaldi from the Chrome Web Store. The browser keeps it updated.
+extension: Firefox 115 or later takes it from addons.mozilla.org, and Chrome and Edge 109 or
+later, Brave, Opera and Vivaldi from the Chrome Web Store, Windows 7's last browsers included. The
+browser keeps it updated.
 
 Some limits, plainly: the portable copy can't connect to a browser, since it writes nothing
 outside its folder.
@@ -107,8 +108,16 @@ link, and the same download goes on from where it stopped.
 A magnet link you click in a page reaches MDM and opens **Add torrent**. The add-on's popup lists
 MDM's newest downloads with their progress and a search, and remembers the servers you paired.
 
+## Pause one site, for now
+
+Some sites only let a browser download: a bot check, a one-time link. Switch on **Pause on**
+the site at the top of the add-on's popup, and that site's downloads go to the browser's own
+download manager straight away, without reloading the page. The toolbar button shows **II** on
+that site's tabs. Click again to resume; closing the browser ends the pause too, and the site
+never lands on MDM's excluded sites.
+
 ## More browsers
 
 Cra, Dia and Helium are recognised, each with its own logo and set-up. Helium's delivery depends
-on that browser's own services. On the experimental macOS builds, say so where it matters:
-they haven't been tried on a real Mac by us yet.
+on that browser's own services. On macOS, they haven't been tried on a real Mac by
+me yet.

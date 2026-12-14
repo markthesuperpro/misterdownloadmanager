@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "一時停止: ダウンロードはブラウザーに残ります"
   },
+  "status_site_paused": {
+    "message": "このサイトで一時停止中: ダウンロードはブラウザーに残ります"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager がインストールされていないか、ブラウザー統合が設定されていません"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "$site$ で一時停止",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "これをオフにするかブラウザーを閉じるまで、このサイトのダウンロードはブラウザーが行います"
+  },
   "popup_open": {
     "message": "Mister Download Manager を開く"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Chrome Web Store から追加"
+  },
+  "popup_access": {
+    "message": "このブラウザーはまだ Mister Download Manager に Web サイトの読み取りを許可していないため、それらのダウンロードはブラウザーに残ります。"
+  },
+  "popup_access_allow": {
+    "message": "すべてのサイトで許可"
   },
   "popup_store_firefox": {
     "message": "addons.mozilla.org から追加"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "全画面表示時にダウンロード ボタンを非表示にする"
+  },
+  "popup_video_miniplayer": {
+    "message": "YouTube のミニプレーヤーにもダウンロード ボタンを表示する"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "ページが全画面表示されている間、動画にダウンロード ボタンは表示されません"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "オーディオのみ"
   },
+  "video_filter_silent": {
+    "message": "映像のみ (音声なし)"
+  },
   "video_filter_kind": {
     "message": "表示"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "なし"
+  },
+  "popup_video_qualities": {
+    "message": "このページの動画"
   }
 }

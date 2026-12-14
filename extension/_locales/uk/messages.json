@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "Призупинено: завантаження залишаються в браузері"
   },
+  "status_site_paused": {
+    "message": "Призупинено на цьому сайті: його завантаження залишаються в браузері"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager не встановлено або його інтеграцію з браузером не налаштовано"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "Призупинити на $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "Його завантаження йдуть у браузер, доки ви не вимкнете це або не закриєте браузер"
+  },
   "popup_open": {
     "message": "Відкрити Mister Download Manager"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Додати з Chrome Web Store"
+  },
+  "popup_access": {
+    "message": "Цей браузер ще не дозволяє Mister Download Manager читати вебсайти, тому їхні завантаження залишаються в браузері."
+  },
+  "popup_access_allow": {
+    "message": "Дозволити на всіх сайтах"
   },
   "popup_store_firefox": {
     "message": "Додати з addons.mozilla.org"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "Приховати кнопку завантаження в повноекранному режимі"
+  },
+  "popup_video_miniplayer": {
+    "message": "Показувати кнопку завантаження над мініпрогравачем YouTube"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "Коли сторінка в повноекранному режимі, її відео не показують кнопку «Завантажити відео»"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "Лише аудіо"
   },
+  "video_filter_silent": {
+    "message": "Лише відео, без звуку"
+  },
   "video_filter_kind": {
     "message": "Показати"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "Немає"
+  },
+  "popup_video_qualities": {
+    "message": "Відео на цій сторінці"
   }
 }
