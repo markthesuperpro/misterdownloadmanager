@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "Pauset: nedlastingene blir i nettleseren"
   },
+  "status_site_paused": {
+    "message": "Pauset på dette nettstedet: nedlastingene blir i nettleseren"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager er ikke installert, eller nettleserintegrasjonen er ikke konfigurert"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "Pause på $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "Nedlastingene går til nettleseren til du slår av dette eller lukker nettleseren"
+  },
   "popup_open": {
     "message": "Åpne Mister Download Manager"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Legg den til fra Chrome Web Store"
+  },
+  "popup_access": {
+    "message": "Denne nettleseren lar ennå ikke Mister Download Manager lese nettsteder, så nedlastingene deres blir i nettleseren."
+  },
+  "popup_access_allow": {
+    "message": "Tillat på alle nettsteder"
   },
   "popup_store_firefox": {
     "message": "Legg den til fra addons.mozilla.org"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "Skjul nedlastingsknappen i fullskjerm"
+  },
+  "popup_video_miniplayer": {
+    "message": "Vis nedlastingsknappen over YouTubes minispiller"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "Mens siden er i fullskjerm, viser videoene ingen nedlastingsknapp"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "Bare lyd"
   },
+  "video_filter_silent": {
+    "message": "Bare video, uten lyd"
+  },
   "video_filter_kind": {
     "message": "Vis"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "Ingen"
+  },
+  "popup_video_qualities": {
+    "message": "Video på denne siden"
   }
 }

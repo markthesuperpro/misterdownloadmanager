@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "Apturēts: lejupielādes paliek pārlūkprogrammā"
   },
+  "status_site_paused": {
+    "message": "Šajā vietnē apturēts: tās lejupielādes paliek pārlūkprogrammā"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager nav instalēts vai tā pārlūkprogrammas integrācija nav iestatīta"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "Apturēt vietnē $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "Tās lejupielādes nonāk pārlūkprogrammā, līdz to izslēgsiet vai aizvērsiet pārlūkprogrammu"
+  },
   "popup_open": {
     "message": "Atvērt Mister Download Manager"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "Pievienot no Chrome Web Store"
+  },
+  "popup_access": {
+    "message": "Šī pārlūkprogramma vēl neļauj Mister Download Manager lasīt tīmekļa vietnes, tāpēc to lejupielādes paliek pārlūkprogrammā."
+  },
+  "popup_access_allow": {
+    "message": "Atļaut visās vietnēs"
   },
   "popup_store_firefox": {
     "message": "Pievienot no addons.mozilla.org"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "Paslēpt lejupielādes pogu pilnekrāna režīmā"
+  },
+  "popup_video_miniplayer": {
+    "message": "Rādīt lejupielādes pogu virs YouTube miniatskaņotāja"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "Kamēr lapa ir pilnekrāna režīmā, tās videoklipiem netiek rādīta lejupielādes poga"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "Tikai audio"
   },
+  "video_filter_silent": {
+    "message": "Tikai video, bez skaņas"
+  },
   "video_filter_kind": {
     "message": "Rādīt"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "Nav"
+  },
+  "popup_video_qualities": {
+    "message": "Video šajā lapā"
   }
 }

@@ -81,9 +81,13 @@ enum Sub {
     Panels(bool, PanelSize, u16, String, String),
     /// General → Keys...: (also take the files the browser would open).
     Keys(bool),
-    /// Downloads → Customize "Download progress" dialog → Edit... (#1041, #1966): (show it
-    /// when a download starts, starts it minimized).
-    Progress { show: bool, minimized: bool },
+    /// Downloads → Customize "Download progress" dialog → Edit... (#1041, #1966, #3020): (show
+    /// it when a download starts, starts it minimized, download windows stack in a corner).
+    Progress {
+        show: bool,
+        minimized: bool,
+        stack: bool,
+    },
     /// General → Test browser integration...: the checks, read beside the window (#1218) when it
     /// opened, and again once a Set it up finished.
     Test(crate::extension::Tester),
@@ -187,6 +191,23 @@ const TRANSFER: &str = crate::i18n::mark("Export / Import...");
 
 /// Options → Remote's page number (the tabs' numbers).
 const REMOTE_PAGE: usize = 11;
+
+/// The most tries Options → Connection's "Retries when a download fails" allows (#2694).
+const RETRIES_MAX: u32 = 20;
+
+/// Where General's checkboxes start, and how far apart they are (#2434: 15, were 16; on
+/// macOS, a row more, 14 from y 90, were 15 from y 94): Send crash reports automatically, the
+/// last, still ends before the shortcut's row.
+const GENERAL_TOP: f32 = if cfg!(target_os = "macos") {
+    90.0
+} else {
+    94.0
+};
+const GENERAL_STEP: f32 = if cfg!(target_os = "macos") {
+    14.0
+} else {
+    15.0
+};
 /// Test browser integration: from a check's line to the path under it (#818).
 const DETAIL_H: f32 = 18.0;
 /// What the Sites Logins list shows in place of a password: the same for every one; nothing
@@ -391,6 +412,8 @@ pub struct OptionsDialog {
     cat_dir: String,
     /// Connection → "Default max. conn. number", as typed.
     conns: String,
+    /// Connection → "Retries when a download fails" (#2694), as typed.
+    retries: String,
     mb: String,
     /// File types → "Don't take files smaller than", as typed (KB).
     min_kb: String,
@@ -407,6 +430,10 @@ pub struct OptionsDialog {
     cat_edit: Option<crate::categories::CategoryDialog>,
     /// Save to → Restore the built-in categories: its question (#93).
     restore_ask: Option<crate::dialogs::Confirm>,
+    /// General → Keep download statistics unticked: whether to delete what is kept (#2434).
+    stats_ask: Option<crate::dialogs::Confirm>,
+    /// Its answer was Yes: the record is deleted when OK closes Options with it off.
+    delete_stats: bool,
     /// Connection caps the engine learned, shown as "(auto)" rows under Exceptions.
     learned: Vec<(String, u32)>,
     /// 7-Zip's program (Archives: RAR goes through it): the one chosen there, else the one
@@ -572,6 +599,7 @@ impl OptionsDialog {
                 self.sub = Some(Sub::Progress {
                     show: self.s.show_progress,
                     minimized: self.s.show_progress_minimized,
+                    stack: self.s.stack_download_windows,
                 })
             }
             "keys" => self.sub = Some(Sub::Keys(self.s.capture_opened)),
@@ -636,6 +664,7 @@ impl OptionsDialog {
             browser_rows: Default::default(),
             cat_dir: display_dir(&s.category_dir(Category::General, downloads)),
             conns: s.max_connections.clamp(1, s.connection_limit()).to_string(),
+            retries: s.retry_failed.min(RETRIES_MAX).to_string(),
             mb: s.limits_mb.to_string(),
             min_kb: s.capture_min_kb.to_string(),
             hours: s.limits_hours.to_string(),
@@ -651,6 +680,8 @@ impl OptionsDialog {
             sub: None,
             cat_edit: None,
             restore_ask: None,
+            stats_ask: None,
+            delete_stats: false,
             learned,
             seven_zip: None,
             checking_7zip: None,
@@ -725,7 +756,10 @@ impl OptionsDialog {
             self.crash_was = was;
             self.crash_send = was.unwrap_or(false);
         }
-        let modal = self.sub.is_some() || self.cat_edit.is_some() || self.restore_ask.is_some();
+        let modal = self.sub.is_some()
+            || self.cat_edit.is_some()
+            || self.restore_ask.is_some()
+            || self.stats_ask.is_some();
         if modal || self.page != 0 {
             self.recording_hotkey = false;
         }
@@ -864,6 +898,20 @@ impl OptionsDialog {
                 }
             }
         }
+        // Keep download statistics unticked: Yes deletes the record on OK, No keeps it.
+        if let Some(d) = &mut self.stats_ask {
+            match d.show(ctx) {
+                Outcome::Open => {}
+                Outcome::Closed => {
+                    self.stats_ask = None;
+                    self.delete_stats = false;
+                }
+                Outcome::Done(()) => {
+                    self.stats_ask = None;
+                    self.delete_stats = true;
+                }
+            }
+        }
         if let Some(d) = &mut self.restore_ask {
             match d.show(ctx) {
                 Outcome::Open => {}
@@ -909,6 +957,11 @@ impl OptionsDialog {
             .parse()
             .unwrap_or(8)
             .clamp(1, s.connection_limit());
+        s.retry_failed = self
+            .retries
+            .parse()
+            .unwrap_or(s.retry_failed)
+            .min(RETRIES_MAX);
         s.limits_mb = self.mb.parse().unwrap_or(s.limits_mb).max(1);
         s.capture_min_kb = self.min_kb.parse().unwrap_or(0);
         s.limits_hours = self.hours.parse().unwrap_or(s.limits_hours).max(1);
@@ -939,6 +992,7 @@ impl OptionsDialog {
         tick_manual_protocols(&mut self.s);
         let s = &self.s;
         self.conns = s.max_connections.clamp(1, s.connection_limit()).to_string();
+        self.retries = s.retry_failed.min(RETRIES_MAX).to_string();
         self.mb = s.limits_mb.to_string();
         self.min_kb = s.capture_min_kb.to_string();
         self.hours = s.limits_hours.to_string();
@@ -974,6 +1028,20 @@ impl OptionsDialog {
             }
             _ => {}
         }
+        self
+    }
+
+    /// Export / Import settings with `text` (settings as Export writes them) being read, as an
+    /// import of its file would be: a download list backup's settings, "Also import the
+    /// settings" ticked in Import download list (#2723). Its review comes up when it is read.
+    pub fn with_import_text(mut self, ctx: &egui::Context, text: String) -> Self {
+        self.sub = Some(Sub::Transfer);
+        self.transfer.pending = Some(crate::settingsio::start_review(
+            ctx,
+            &self.resolved(),
+            Some(text),
+            None,
+        ));
         self
     }
 
@@ -1454,6 +1522,7 @@ impl OptionsDialog {
             return;
         }
         let portable = mdm_ipc::portable_dir().is_some();
+        let was_on = self.s.stats_record;
         let s = &mut self.s;
         if portable {
             s.launch_on_startup = false;
@@ -1483,6 +1552,19 @@ impl OptionsDialog {
                 &mut s.confirm_delete,
                 crate::i18n::mark("Confirm before deleting downloads"),
             ),
+            // MDM's (#2661): a finished file deleted with its download goes for good instead of
+            // to the system's bin. Under the confirmation, which says where the files go; every
+            // row after it, and the rest of the page, a row lower.
+            (
+                &mut s.delete_for_good,
+                if cfg!(windows) {
+                    // i18n: checkbox, Options → General (Windows): a finished file deleted with its download is deleted for good, not moved to the Recycle Bin (unticked: it goes to the Recycle Bin where its drive has one)
+                    crate::i18n::mark("Delete files for good, without the Recycle Bin")
+                } else {
+                    // i18n: checkbox, Options → General (macOS, Linux): a finished file deleted with its download is deleted for good, not moved to the Trash (unticked: it goes to the Trash where its drive has one)
+                    crate::i18n::mark("Delete files for good, without the Trash")
+                },
+            ),
             // MDM's: a private window's downloads saved in the list like any other (off: memory
             // only, gone when MDM closes). The rows below, and the browsers' group, a row lower,
             // its list a row shorter again (it scrolls).
@@ -1490,6 +1572,15 @@ impl OptionsDialog {
                 &mut s.keep_private_downloads,
                 // i18n: checkbox: downloads started from a browser's private (incognito) window are saved in MDM's download list like any other, so they are still there after MDM restarts
                 crate::i18n::mark("Keep private-window downloads in the list"),
+            ),
+            // MDM's (#2434): the statistics record (stats.rs) kept, or not: beside the private
+            // window's, the other setting about what MDM keeps of past downloads. Turning it
+            // off asks whether to delete what is kept (`stats_ask`). The rows 15 apart since
+            // (were 16; 14 on macOS, were 15) and on macOS from y 90, to end where they did.
+            (
+                &mut s.stats_record,
+                // i18n: checkbox, Options → General: MDM keeps its statistics record (one line for each download that finishes, fails or is removed before finishing, read by Downloads → Statistics...); unticked, nothing is recorded
+                crate::i18n::mark("Keep download statistics"),
             ),
             // MDM's (#63): Minimize hides the main window and progress windows in the tray too.
             // The browsers' group starts a row lower again, its list a row shorter (it scrolls).
@@ -1522,22 +1613,18 @@ impl OptionsDialog {
         // Greyed where no tray shows MDM's icon (some Linux desktops): nothing could bring the
         // window back from there.
         let tray = crate::tray::available();
-        // One row each, 16 apart (15 on macOS, a row more): the last is Send crash reports
+        // One row each, GENERAL_STEP apart from GENERAL_TOP: the last is Send crash reports
         // automatically (#2707), whose answer has a file of its own.
-        let row_step = if cfg!(target_os = "macos") {
-            15.0
-        } else {
-            16.0
-        };
+        let row_step = GENERAL_STEP;
         let rows = checks.len();
         for (i, (v, label)) in checks.into_iter().enumerate() {
-            let y = 94.0 + row_step * i as f32;
+            let y = GENERAL_TOP + row_step * i as f32;
             // Portable: nothing is written to the registry, so no start with Windows. Manifest 2
             // extensions: an IDM-era Chrome policy with no meaning for MDM's extension (MV3):
             // shown as IDM has it, greyed (D-021).
-            let enabled = !(portable && i == 0) && i != 2 && (i < 6 || tray);
+            let enabled = !(portable && i == 0) && i != 2 && (i < 8 || tray);
             #[cfg(target_os = "macos")]
-            let enabled = enabled && (i != 9 || can_hide_dock);
+            let enabled = enabled && (i != 11 || can_hide_dock);
             let check = winui::checkbox_light(ui, o + vec2(30.0, y), v, label, enabled);
             // Where a start with the session leaves the window (#226).
             if i == 0 && enabled && check.hovered() {
@@ -1551,25 +1638,56 @@ impl OptionsDialog {
                     )
                 });
             } else if i == 5 && check.hovered() {
+                check.on_hover_text(if cfg!(windows) {
+                    // i18n: tooltip of "Delete files for good, without the Recycle Bin" (Windows)
+                    crate::i18n::t(
+                        "Checked, a finished file deleted with its download is deleted for good and can't be restored; unchecked, it goes to the Recycle Bin where its drive has one. The question before deleting says which",
+                    )
+                } else {
+                    // i18n: tooltip of "Delete files for good, without the Trash" (macOS, Linux)
+                    crate::i18n::t(
+                        "Checked, a finished file deleted with its download is deleted for good and can't be restored; unchecked, it goes to the Trash where its drive has one. The question before deleting says which",
+                    )
+                });
+            } else if i == 6 && check.hovered() {
                 // i18n: tooltip of "Keep private-window downloads in the list": checked, downloads from a browser's private (incognito) window are saved in the list and survive MDM closing or restarting; unchecked, they are kept in memory only and are gone when MDM closes. Their cookies are never saved.
                 check.on_hover_text(crate::i18n::t(
                     "Checked, downloads from a browser's private window are saved in the list and are still there when MDM restarts; unchecked, they are kept in memory only and are gone when MDM closes. Their cookies are never saved",
                 ));
-            } else if i == 8 && check.hovered() {
+            } else if i == 7 && check.hovered() {
+                // i18n: tooltip of "Keep download statistics": what the statistics record keeps and what happens when it is unticked
+                check.on_hover_text(crate::i18n::t(
+                    "Checked, each download that finishes, fails or is removed before finishing is counted in Downloads → Statistics: its size, time, site name and outcome, kept on this computer only. Unchecked, nothing is counted",
+                ));
+            } else if i == 10 && check.hovered() {
                 // i18n: tooltip of "Show downloads when the notification area icon is clicked": what the click on MDM's tray icon does when it is ticked and when not
                 check.on_hover_text(crate::i18n::t(
                     "Checked, a click on MDM's icon shows what is downloading, with Pause and Cancel, and a double click opens the window; unchecked, a click shows or hides the window",
                 ));
-            } else if i == 7 && check.hovered() {
+            } else if i == 9 && check.hovered() {
                 // i18n: tooltip of the close-setting: checked keeps MDM running when the window closes, in the notification area when available or else the taskbar; downloads continue; unchecked closing quits
                 check.on_hover_text(crate::i18n::t(
                     "Checked, closing the window keeps MDM running: it hides in the notification area when available, or minimizes to the taskbar otherwise, and downloads continue; unchecked, closing quits MDM",
                 ));
             }
         }
+        // Unticked: whether the statistics kept so far go too (they do on OK, if so).
+        if was_on && !s.stats_record {
+            self.stats_ask = Some(crate::dialogs::Confirm::new(
+                // i18n: the title of the question that comes when "Keep download statistics" is unticked in Options → General
+                crate::i18n::mark("Download statistics"),
+                // i18n: the question when "Keep download statistics" is unticked: Yes deletes the statistics record now kept (when OK closes Options), No keeps it
+                crate::i18n::t(
+                    "New downloads won't be counted any more. Delete the statistics kept so far as well? Yes deletes them when you press OK; No keeps them.",
+                )
+                .to_owned(),
+            ));
+        } else if s.stats_record {
+            self.delete_stats = false;
+        }
         // MDM's (#2707): the answer to the crash report window's "Send crash reports
         // automatically?", changed here; the last report filed, to follow on GitHub.
-        let y = 94.0 + row_step * rows as f32;
+        let y = GENERAL_TOP + row_step * rows as f32;
         let last = crate::crashsend::last_issue()
             .filter(|_| self.crash_read)
             .map(|n| {
@@ -1600,6 +1718,8 @@ impl OptionsDialog {
         {
             crate::launch::open(mdm_crash::auto::issue_url(n));
         }
+        // The rest of the page a row lower, for "Delete files for good" (#2661).
+        let o = o + vec2(0.0, GENERAL_STEP);
         // MDM's (#558): global keyboard shortcut (2-key or 3-key combination) to show or hide
         // the main window (Windows and macOS).
         let hk_supported = cfg!(any(windows, target_os = "macos"));
@@ -1880,6 +2000,9 @@ impl OptionsDialog {
         {
             self.sub = Some(Sub::Keys(self.s.capture_opened));
         }
+        // The last two rows only 7 px lower, not a whole row: the gap under Keys gives the rest,
+        // so the panels row keeps its space above OK (#2661).
+        let o = o - vec2(0.0, 8.0);
         // Its button as the panels' below it: as wide as its label, the caption ending 6 px before
         // it (a fixed 103 px button at 289 ran 24 px over the end of the caption).
         let menu_at = fit_right("Edit...");
@@ -2378,6 +2501,7 @@ impl OptionsDialog {
             self.sub = Some(Sub::Progress {
                 show: self.s.show_progress,
                 minimized: self.s.show_progress_minimized,
+                stack: self.s.stack_download_windows,
             });
         }
         let s = &mut self.s;
@@ -2450,27 +2574,42 @@ impl OptionsDialog {
             "Start downloading immediately while displaying \"Download File Info\" dialog",
             crate::app::EARLY_START,
         );
+        // Five rows 16 apart (#2487: were four 20 apart), ending where they ended.
         winui::checkbox_light(
             ui,
-            o + vec2(24.0, 251.0),
+            o + vec2(24.0, 247.0),
             &mut s.queue_panel_later,
             "Show queue selection panel on pressing \"Download Later\" button",
             true,
         );
         winui::checkbox_light(
             ui,
-            o + vec2(24.0, 271.0),
+            o + vec2(24.0, 263.0),
             &mut s.queue_panel_batch,
             "Show queue selection panel on closing batch download dialogs",
             true,
         );
         winui::checkbox_light(
             ui,
-            o + vec2(24.0, 291.0),
+            o + vec2(24.0, 279.0),
             &mut s.ignore_mtime,
             "Ignore file modification time changes when resuming a download",
             true,
         );
+        let exit = winui::checkbox_light(
+            ui,
+            o + vec2(24.0, 295.0),
+            &mut s.exit_when_all_done,
+            // i18n: checkbox, Options → Downloads (#2487): MDM exits once every download is finished
+            "Exit MDM when all downloads finish",
+            true,
+        );
+        if exit.hovered() {
+            // i18n: tooltip of "Exit MDM when all downloads finish"
+            exit.on_hover_text(crate::i18n::t(
+                "When a download finishes and nothing else is downloading, waiting in a running queue or waiting for a queue's start time, MDM exits. Torrents that are only sharing don't keep it open, and exiting stops their sharing",
+            ));
+        }
         winui::etched_h(&p, o.x + 21.0, o.y + 314.0, 381.0);
         text(
             &p,
@@ -2582,7 +2721,8 @@ impl OptionsDialog {
             63.0,
             399.0,
         );
-        group(ui, o, 21.0, 102.0, 380.0, 195.0, "Max. connections number");
+        // 27 px shorter than it was (its list 28 px shorter), for Retries under it (#2694).
+        group(ui, o, 21.0, 102.0, 380.0, 168.0, "Max. connections number");
         let label = crate::i18n::t("Default max. conn. number");
         let (rect, cut) = winui::label_into(
             &p,
@@ -2679,7 +2819,7 @@ impl OptionsDialog {
         let (dbl, del_key) = report(
             ui,
             o,
-            r(o, 30.0, 184.0, col_x - 8.0 - 30.0, 100.0),
+            r(o, 30.0, 184.0, col_x - 8.0 - 30.0, 72.0),
             // i18n: column titles: the server, and the number of connections allowed to it
             &[
                 (crate::i18n::mark("Server"), 241.0),
@@ -2697,7 +2837,7 @@ impl OptionsDialog {
             .filter(|i| *i < self.s.conn_exceptions.len());
         let new = winui::button_light(
             ui,
-            r(o, col_x, 195.0, col_w, 21.0),
+            r(o, col_x, 186.0, col_w, 21.0),
             // i18n: button: create a new item
             "New",
             ButtonKind::Normal,
@@ -2710,12 +2850,12 @@ impl OptionsDialog {
             ButtonKind::Disabled
         };
         // i18n: verb: delete the item
-        let del = winui::button_light(ui, r(o, col_x, 224.0, col_w, 21.0), "Delete", kind, false)
+        let del = winui::button_light(ui, r(o, col_x, 212.0, col_w, 21.0), "Delete", kind, false)
             .clicked()
             || del_key;
         let edit =
             // i18n: verb: edit the item
-            winui::button_light(ui, r(o, col_x, 254.0, col_w, 21.0), "Edit", kind, false)
+            winui::button_light(ui, r(o, col_x, 238.0, col_w, 21.0), "Edit", kind, false)
                 .clicked();
         if new {
             self.sub = Some(Sub::Exception(None, String::new(), "1".into()));
@@ -2729,6 +2869,7 @@ impl OptionsDialog {
                 self.sub = Some(Sub::Exception(Some(i), server, n.to_string()));
             }
         }
+        self.retries_row(ui, o);
         // Download limits (shared with the Scheduler's page).
         let gp = r(o, 21.0, 315.0, 380.0, 82.0);
         let gap = winui::caption_gap(&p, o.x + 37.0, o.x + 132.0, "Download limits", true);
@@ -2858,6 +2999,41 @@ impl OptionsDialog {
                 editing: None,
             })));
         }
+    }
+
+    /// Connection → "Retries when a download fails" (#2694): how many times a download that
+    /// failed for a reason that may pass starts again by itself (0: never), its box where the
+    /// default number of connections has its own.
+    fn retries_row(&mut self, ui: &mut Ui, o: Pos2) {
+        let p = ui.painter().clone();
+        // i18n: Options → Connection (#2694): label before a number box: how many times a download that failed for a reason that may pass (the network, a busy server) starts again by itself; 0 = never
+        let label = crate::i18n::t("Retries when a download fails:");
+        let (rect, cut) = winui::label_into(
+            &p,
+            o.x + 21.0,
+            o.y + 291.0,
+            label,
+            LIGHT_TEXT(),
+            o.x + 260.0,
+            o.x + 21.0,
+        );
+        if cut {
+            winui::full_on_hover(ui, rect, "opt-retries-label", label);
+        }
+        let spin = winui::spin_box(
+            ui,
+            r(o, 268.0, 278.0, 101.0, 21.0),
+            &mut self.retries,
+            0,
+            u64::from(RETRIES_MAX),
+            true,
+            "opt-retries",
+        );
+        winui::name(&spin, label);
+        spin.on_hover_text(crate::i18n::t(
+            // i18n: tooltip of Options → Connection's "Retries when a download fails:" (#2694)
+            "A download that fails because of the network, a busy or unreachable server or a timeout starts again by itself this many times, a short wait apart, and goes on from where it stopped. It keeps its place in its queue meanwhile. Never for a missing file, a refused password or a full disk. 0: off",
+        ));
     }
 
     fn proxy(&mut self, ui: &mut Ui, o: Pos2) {
@@ -3536,7 +3712,7 @@ impl OptionsDialog {
         let (dbl, del_key) = report(
             ui,
             o,
-            r(o, 21.0, 93.0, 383.0, 140.0),
+            r(o, 21.0, 93.0, 383.0, 120.0),
             &[
                 // i18n: column title: the site (and path) a login is for
                 (crate::i18n::mark("Site/path"), 262.0),
@@ -3566,7 +3742,7 @@ impl OptionsDialog {
         };
         let new = winui::button_light(
             ui,
-            r(o, new_at.0, 241.0, new_at.1, 21.0),
+            r(o, new_at.0, 221.0, new_at.1, 21.0),
             // i18n: button: create a new item
             "New",
             ButtonKind::Normal,
@@ -3580,11 +3756,11 @@ impl OptionsDialog {
         };
         let edit =
             // i18n: verb: edit the item
-            winui::button_light(ui, r(o, edit_at.0, 241.0, edit_at.1, 21.0), "Edit", kind, false).clicked();
+            winui::button_light(ui, r(o, edit_at.0, 221.0, edit_at.1, 21.0), "Edit", kind, false).clicked();
         // i18n: verb: remove the item
         let remove = winui::button_light(
             ui,
-            r(o, remove_at.0, 241.0, remove_at.1, 21.0),
+            r(o, remove_at.0, 221.0, remove_at.1, 21.0),
             "Remove",
             kind,
             false,
@@ -3615,26 +3791,32 @@ impl OptionsDialog {
         }
     }
 
-    /// Sites Logins → Cookies for video sites (#229): Off, or the browser whose cookies yt-dlp
+    /// Sites Logins → Cookies for video sites (#229): Off, the browser whose cookies yt-dlp
     /// reads on this computer (`--cookies-from-browser`) when the extension passed none, and its
-    /// profile (a name, or a folder: a Chromium fork's).
+    /// profile (a name, or a folder: a Chromium fork's), or a cookie file of the person's own
+    /// (#2691, [`mdm_tools::cookiefile`]).
     fn video_cookies(&mut self, ui: &mut Ui, o: Pos2) {
         let p = ui.painter().clone();
         // i18n: Options → Sites Logins: group box title: yt-dlp signs in to video sites with a browser's cookies
-        group(ui, o, 16.0, 270.0, 392.0, 130.0, "Cookies for video sites");
+        group(ui, o, 16.0, 250.0, 392.0, 150.0, "Cookies for video sites");
         let browsers = mdm_tools::proc::cookie_browsers();
         let at = self.cookie_browser.min(browsers.len() - 1);
-        let on = !self.s.video_cookies.is_empty();
+        let from_file = self.s.video_cookies == crate::settings::VIDEO_COOKIES_FILE;
+        let on = !self.s.video_cookies.is_empty() && !from_file;
         // i18n: Options → Sites Logins → Cookies for video sites: the tooltip of its choices
         let tip = crate::i18n::t(
             "yt-dlp signs in to video sites with this browser's cookies, read from its files on this computer only. Used when the browser's extension didn't pass the page's own: a pasted address, a playlist.",
         );
+        // i18n: Options → Sites Logins → Cookies for video sites → From a file: the tooltip of the choice and of its box
+        let file_tip = crate::i18n::t(
+            "A cookie file you exported from your browser (cookies.txt, or a JSON export). MDM only reads it, again each time, and gives each video's site only that site's cookies. Used when the browser's extension didn't pass the page's own.",
+        );
         // i18n: Options → Sites Logins → Cookies for video sites: don't read any browser's cookies (the default)
-        let off =
-            winui::radio_light(ui, o + vec2(30.0, 288.0), !on, "Off", true).on_hover_text(tip);
+        let off = winui::radio_light(ui, o + vec2(30.0, 268.0), !on && !from_file, "Off", true)
+            .on_hover_text(tip);
         let from = winui::radio_light_until(
             ui,
-            o + vec2(30.0, 314.0),
+            o + vec2(30.0, 294.0),
             on,
             // i18n: Options → Sites Logins → Cookies for video sites: read the cookies of the browser chosen in the list after it
             "From browser:",
@@ -3642,15 +3824,30 @@ impl OptionsDialog {
             Some(194.0),
         )
         .on_hover_text(tip);
+        let file = winui::radio_light_until(
+            ui,
+            o + vec2(30.0, 346.0),
+            from_file,
+            // i18n: Options → Sites Logins → Cookies for video sites: read the cookies of the file named in the box after it
+            "From a file:",
+            true,
+            Some(194.0),
+        )
+        .on_hover_text(file_tip);
         let choose = |s: &mut Settings, i: usize| s.video_cookies = browsers[i].to_owned();
-        match winui::radio_keys(ui, &[off.clone(), from.clone()]) {
+        let choose_file =
+            |s: &mut Settings| s.video_cookies = crate::settings::VIDEO_COOKIES_FILE.to_owned();
+        match winui::radio_keys(ui, &[off.clone(), from.clone(), file.clone()]) {
             Some(0) => self.s.video_cookies.clear(),
-            Some(_) => choose(&mut self.s, at),
+            Some(1) => choose(&mut self.s, at),
+            Some(_) => choose_file(&mut self.s),
             None if off.clicked() => self.s.video_cookies.clear(),
             None if from.clicked() => choose(&mut self.s, at),
+            None if file.clicked() => choose_file(&mut self.s),
             None => {}
         }
-        let on = !self.s.video_cookies.is_empty();
+        let from_file = self.s.video_cookies == crate::settings::VIDEO_COOKIES_FILE;
+        let on = !self.s.video_cookies.is_empty() && !from_file;
         let names: Vec<&str> = browsers
             .iter()
             .map(|b| crate::videodlg::browser_label(b))
@@ -3662,7 +3859,7 @@ impl OptionsDialog {
             .collect();
         if let Some(i) = winui::combo_light_icons(
             ui,
-            r(o, 200.0, 311.0, 192.0, 21.0),
+            r(o, 200.0, 291.0, 192.0, 21.0),
             &names,
             &logos,
             at,
@@ -3678,13 +3875,13 @@ impl OptionsDialog {
         // i18n: Options → Sites Logins → Cookies for video sites: label before the browser profile's name or folder (may stay empty)
         let label = crate::i18n::t("Profile (optional):");
         let (rect, cut) =
-            winui::text_right_within(&p, o.x + 194.0, o.y + 354.0, label, ink, o.x + 30.0);
+            winui::text_right_within(&p, o.x + 194.0, o.y + 334.0, label, ink, o.x + 30.0);
         if cut {
             winui::full_on_hover(ui, rect, "cookie-profile", label);
         }
         winui::edit_light_on(
             ui,
-            r(o, 200.0, 338.0, 160.0, 23.0),
+            r(o, 200.0, 318.0, 160.0, 23.0),
             &mut self.s.video_cookies_profile,
             on,
             false,
@@ -3701,7 +3898,7 @@ impl OptionsDialog {
         } else {
             ButtonKind::Disabled
         };
-        if winui::button_light(ui, r(o, 365.0, 339.0, 27.0, 21.0), "...", kind, false)
+        if winui::button_light(ui, r(o, 365.0, 319.0, 27.0, 21.0), "...", kind, false)
             .on_hover_text(pick_title)
             .clicked()
         {
@@ -3713,10 +3910,53 @@ impl OptionsDialog {
         if let Some(dir) = winui::picked(ui.ctx(), "options-cookie-profile") {
             self.s.video_cookies_profile = dir.display().to_string();
         }
+        // The cookie file: typed, or chosen with "...".
+        winui::edit_light_on(
+            ui,
+            r(o, 200.0, 343.0, 160.0, 23.0),
+            &mut self.s.video_cookies_file,
+            from_file,
+            false,
+            LIGHT_PAGE(),
+        )
+        .on_hover_text(file_tip);
+        // i18n: Options → Sites Logins → Cookies for video sites → From a file: the title of the window, and the tooltip of the button, that pick the cookie file
+        let file_title = crate::i18n::t("Choose the cookie file");
+        let file_kind = if from_file {
+            ButtonKind::Normal
+        } else {
+            ButtonKind::Disabled
+        };
+        if winui::button_light(ui, r(o, 365.0, 344.0, 27.0, 21.0), "...", file_kind, false)
+            .on_hover_text(file_title)
+            .clicked()
+        {
+            let title = file_title.to_owned();
+            // i18n: Options → Sites Logins → Cookies for video sites → From a file: the file type in its window
+            let kinds = crate::i18n::t("Cookie files").to_owned();
+            let all = crate::i18n::t("All files").to_owned();
+            winui::start_pick(ui.ctx(), "options-cookie-file", move || {
+                crate::winui::file_dialog(&title)
+                    .add_filter(kinds, &["txt", "json"])
+                    .add_filter(all, &["*"])
+                    .pick_file()
+            });
+        }
+        if let Some(path) = winui::picked(ui.ctx(), "options-cookie-file") {
+            self.s.video_cookies_file = path.display().to_string();
+        }
         // What to expect: Chrome-family browsers on Windows lock their cookies (Chrome 127 and
         // later's app-bound encryption); yt-dlp says so when it meets it, Options says so first.
         let chromium = on && !matches!(self.s.video_cookies.as_str(), "firefox" | "safari");
-        let (note, ink) = if cfg!(windows) && chromium {
+        // Whether the file is there isn't looked at here: the window never waits on the disk.
+        let no_file = from_file && self.s.video_cookies_file.trim().is_empty();
+        let (note, ink) = if no_file {
+            (
+                // i18n: Options → Sites Logins → Cookies for video sites: From a file chosen, no file named yet
+                crate::i18n::t("Choose the cookie file: until then, no cookies are used."),
+                winui::ERROR(),
+            )
+        } else if cfg!(windows) && chromium {
             (
                 // i18n: Options → Sites Logins → Cookies for video sites, a Chrome-like browser chosen on Windows
                 crate::i18n::t(
@@ -3738,14 +3978,14 @@ impl OptionsDialog {
             ui,
             &p,
             o.x + 30.0,
-            o.y + 380.0,
+            o.y + 372.0,
             crate::icons::Mark::of_ink(ink),
         );
         winui::paragraph_until(
             ui,
             &p,
             x,
-            o.y + 380.0,
+            o.y + 372.0,
             note,
             ink,
             o.x + 400.0,
@@ -4193,7 +4433,7 @@ impl OptionsDialog {
             406.0,
         );
         let reg = &mut self.s.regional;
-        group(ui, o, 16.0, 92.0, 392.0, 250.0, "Write dates and times");
+        group(ui, o, 16.0, 92.0, 392.0, 222.0, "Write dates and times");
         let system = winui::radio_light(
             ui,
             o + vec2(30.0, 112.0),
@@ -4287,13 +4527,13 @@ impl OptionsDialog {
         let sample = crate::regional::format_with(crate::regional::effective(reg), now);
         // i18n: label before an example date and time written the chosen way
         let label = crate::i18n::t("Example:");
-        text(&p, o.x + 48.0, o.y + 290.0, label, LIGHT_TEXT());
+        text(&p, o.x + 48.0, o.y + 268.0, label, LIGHT_TEXT());
         let lw = winui::text_width(&p, label);
         winui::text_in_window(
             ui,
             &p,
             o.x + 48.0 + lw + 8.0,
-            o.y + 290.0,
+            o.y + 268.0,
             &crate::i18n::ltr(&sample),
             LIGHT_TEXT(),
         );
@@ -4302,9 +4542,18 @@ impl OptionsDialog {
             ui,
             &p,
             o.x + 30.0,
-            o.y + 320.0,
+            o.y + 294.0,
             crate::i18n::t("Used by the list of downloads and the Scheduler."),
             LIGHT_DISABLED(),
+        );
+        // #2674: speeds as internet lines are sold (Mbit/s), everywhere a speed shows.
+        winui::checkbox_light(
+            ui,
+            o + vec2(24.0, 326.0),
+            &mut self.s.speed_bits,
+            // i18n: checkbox, Options → Regional: every download speed shown (the list, the progress window, the tray) in Kbit/s, Mbit/s or Gbit/s instead of KB/sec and MB/sec; sizes and speed limits stay in bytes
+            "Show download speeds in bits per second (Mbit/s)",
+            true,
         );
         self.sound_language(ui, o);
     }
@@ -4399,29 +4648,40 @@ impl OptionsDialog {
         list_frame(&p, list_on_screen);
         let list = winui::rect(list_on_screen);
         let head_y = list.top() + 1.0;
-        // i18n: column title: the event a sound plays for
-        text(
-            &p,
-            list.left() + 8.0,
-            head_y + 16.0,
+        let file_name = |file: &str| {
+            std::path::Path::new(file)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        // The shared table's header (columns.rs, #3000): Event, then Sound file.
+        let titles = [
+            // The column titles: the event a sound plays for, and its file.
             crate::i18n::t("Event"),
-            LIGHT_TEXT(),
-        );
-        fill(
-            &p,
-            o.x + 224.0,
-            head_y + 1.0,
-            o.x + 224.0,
-            head_y + 23.0,
-            winui::HEADER_LINE(),
-        );
-        text(
-            &p,
-            o.x + 231.0,
-            head_y + 16.0,
             crate::i18n::t("Sound file"),
-            LIGHT_TEXT(),
+        ];
+        let head = Rect::from_min_max(
+            pos2(list.left() + 1.0, head_y),
+            pos2(list.right() - 1.0, head_y + 24.0),
         );
+        let event_w = o.x + 225.0 - head.left();
+        let cols = crate::columns::Table {
+            key: "opt-sounds",
+            head,
+            titles: &titles,
+            defaults: &[event_w, head.right() - head.left() - event_w],
+        }
+        .show(ui, |c| {
+            if c == 0 {
+                let events: Vec<&str> = SOUND_EVENTS.iter().map(|e| crate::i18n::t(e)).collect();
+                // After its box.
+                crate::columns::fit_texts(&p, titles[0], 23.0, events)
+            } else {
+                let names: Vec<String> = self.s.sounds.iter().map(|(_, f)| file_name(f)).collect();
+                crate::columns::fit_texts(&p, titles[1], 7.0, names.iter().map(String::as_str))
+            }
+        });
+        let ((x0, x1), (y0, y1)) = (cols[0], cols[1]);
         // The events: the shared row list under the header (its frame on the list's). Space
         // ticks one, a double-click or Enter chooses its file, Delete clears it.
         let body = Rect::from_min_max(
@@ -4441,40 +4701,37 @@ impl OptionsDialog {
             |ui, clip, i, row, look| {
                 let top = row.top();
                 fill(clip, row.left(), top + 16.0, row.right(), top + 16.0, grid);
-                fill(clip, o.x + 225.0, top, o.x + 225.0, top + 16.0, grid);
+                fill(clip, x1 + 1.0, top, x1 + 1.0, top + 16.0, grid);
                 let (on, file) = &mut sounds[i];
                 let event = crate::i18n::t(SOUND_EVENTS[i]);
                 look.name = event.to_owned();
-                winui::row_check(
-                    ui,
-                    clip,
-                    pos2(o.x + 39.0, top + 2.0),
-                    on,
-                    event,
-                    ("sound", i),
-                );
+                winui::row_check(ui, clip, pos2(x0 + 5.0, top + 2.0), on, event, ("sound", i));
+                // Each cut to its own column.
+                let cell = |a: f32, b: f32| {
+                    clip.with_clip_rect(
+                        winui::rect(Rect::from_min_max(pos2(a, top), pos2(b, top + 16.0)))
+                            .intersect(clip.clip_rect()),
+                    )
+                };
                 winui::fit(
                     ui,
-                    clip,
-                    o.x + 57.0,
+                    &cell(x0, x1),
+                    x0 + 23.0,
                     top + 12.0,
                     event,
                     look.ink,
-                    o.x + 221.0,
+                    x1 - 3.0,
                     ("sound-event", i),
                 );
-                let name = std::path::Path::new(file.as_str())
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default();
+                let name = file_name(file);
                 let drawn = winui::fit(
                     ui,
-                    clip,
-                    o.x + 231.0,
+                    &cell(y0, y1),
+                    y0 + 6.0,
                     top + 12.0,
                     &name,
                     look.ink,
-                    row.right() - 4.0,
+                    y1.min(row.right()) - 3.0,
                     ("sound-file", i),
                 );
                 // The whole path on hover (the name alone says little).
@@ -6602,22 +6859,30 @@ impl OptionsDialog {
             Sub::Progress {
                 mut show,
                 mut minimized,
+                mut stack,
             } => {
                 let out = window(
                     ctx,
                     "opt-progress",
                     // i18n: window title: Options → Downloads → Edit... (the progress window's settings)
                     "Download progress dialog",
-                    [400.0, 196.0],
+                    [400.0, 242.0],
                     false,
                     LIGHT_BG(),
-                    |ui, o| progress_dialog(ui, o, &mut show, &mut minimized),
+                    |ui, o| progress_dialog(ui, o, &mut show, &mut minimized, &mut stack),
                 );
                 match out {
-                    Outcome::Open => self.sub = Some(Sub::Progress { show, minimized }),
+                    Outcome::Open => {
+                        self.sub = Some(Sub::Progress {
+                            show,
+                            minimized,
+                            stack,
+                        })
+                    }
                     Outcome::Done(()) => {
                         self.s.show_progress = show;
                         self.s.show_progress_minimized = minimized;
+                        self.s.stack_download_windows = stack;
                     }
                     Outcome::Closed => {}
                 }
@@ -7494,8 +7759,15 @@ fn read_sites_file(path: &std::path::Path) -> std::io::Result<String> {
 
 /// Downloads → Customize "Download progress" dialog → Edit... (#1041): whether a download's
 /// progress window opens when it starts, minimized or not (#1966), and where to find it when it
-/// doesn't.
-fn progress_dialog(ui: &mut Ui, o: Pos2, show: &mut bool, minimized: &mut bool) -> Outcome<()> {
+/// doesn't; and whether download windows (progress, Download complete) open stacked in a corner
+/// of the screen or over the main window (#3020).
+fn progress_dialog(
+    ui: &mut Ui,
+    o: Pos2,
+    show: &mut bool,
+    minimized: &mut bool,
+    stack: &mut bool,
+) -> Outcome<()> {
     let p = ui.painter().clone();
     let mut choice = match (*show, *minimized) {
         (false, _) => 2,
@@ -7561,7 +7833,15 @@ fn progress_dialog(ui: &mut Ui, o: Pos2, show: &mut bool, minimized: &mut bool) 
             14.0,
         );
     }
-    ok_cancel(ui, o, 232.0, 164.0, true)
+    // i18n: Options → Downloads → Edit...: progress and Download complete windows open one beside the other in the bottom corner of the screen, not over the main window
+    winui::checkbox_light(
+        ui,
+        o + vec2(14.0, 178.0),
+        stack,
+        "Stack download windows in a corner of the screen",
+        true,
+    );
+    ok_cancel(ui, o, 232.0, 210.0, true)
 }
 
 pub(crate) fn ok_cancel(ui: &mut Ui, o: Pos2, x: f32, y: f32, valid: bool) -> Outcome<()> {
@@ -7654,6 +7934,12 @@ const PHONE_ROW: f32 = 52.0;
 const PHONE_PAGE_SHIFT: f32 = 9.0;
 
 impl OptionsDialog {
+    /// Whether Keep download statistics was unticked and its question answered Yes: the
+    /// record is to be deleted, as Options closes with OK (#2434).
+    pub fn take_delete_stats(&mut self) -> bool {
+        std::mem::take(&mut self.delete_stats)
+    }
+
     /// Whether the phone's list asked for the Helpers window since the last call.
     pub fn take_programs_asked(&mut self) -> bool {
         std::mem::take(&mut self.programs_asked)
@@ -8156,39 +8442,55 @@ fn report_body(rc: Rect) -> Rect {
     ))
 }
 
-/// A report list's frame and its header (25 px, `cols` are (title, right edge in client x)):
-/// the list's English left edge and the rect its rows take, for [`winui::row_list`].
-fn report_head(ui: &mut Ui, o: Pos2, rc: Rect, cols: &[(&str, f32)], id: &str) -> (f32, Rect) {
+/// A report list's frame and its header (25 px, `cols` are (title, right edge in client x) as
+/// they first are): the shared table's (columns.rs), so its borders resize, a double-click fits
+/// a column to `cells` (row and column: where its text starts in the cell, and the text), and
+/// the widths are kept under `id`. Returns the
+/// list's English left edge, the rect its rows take (for [`winui::row_list`]) and each column's
+/// right edge now (English: its divider's pixel column).
+fn report_head(
+    ui: &mut Ui,
+    o: Pos2,
+    rc: Rect,
+    cols: &[(&str, f32)],
+    id: &str,
+    cells: &dyn Fn(usize, usize) -> Option<(f32, String)>,
+    rows: usize,
+) -> (f32, Rect, Vec<f32>) {
     let p = ui.painter().clone();
     list_frame(&p, rc);
     // Laid out in English, as `cols` are; each part made on screen.
     let rc = winui::rect(rc);
     let left = rc.left();
     let head = rc.top() + 1.0;
-    let divider = winui::HEADER_LINE();
-    fill(
-        &p,
-        left + 1.0,
-        head,
-        rc.right() - 2.0,
-        head + 23.0,
-        winui::LIST_HEADER(),
-    );
-    winui::header_shade(&p, left + 1.0, rc.right() - 2.0, head + 23.0, false);
-    let mut x0 = left;
-    for (i, (title, right)) in cols.iter().enumerate() {
-        let title = crate::i18n::t(title);
-        let right = o.x + right;
-        let tx = if i == 0 { x0 + 8.0 } else { x0 + 7.0 };
-        let (rect, cut) = winui::text_fit(&p, tx, head + 16.0, title, LIGHT_TEXT(), right - 3.0);
-        if cut {
-            winui::full_on_hover(ui, rect, (id, "head", i), title);
-        }
-        winui::header_divider(&p, right, head + 1.0, head + 23.0, divider);
-        x0 = right;
+    let titles: Vec<&str> = cols.iter().map(|(t, _)| crate::i18n::t(t)).collect();
+    let mut x = left;
+    let defaults: Vec<f32> = cols
+        .iter()
+        .map(|(_, right)| {
+            let w = o.x + right - x;
+            x = o.x + right;
+            w
+        })
+        .collect();
+    let spans = crate::columns::Table {
+        key: id,
+        head: Rect::from_min_max(pos2(left + 1.0, head), pos2(rc.right() - 1.0, head + 24.0)),
+        titles: &titles,
+        defaults: &defaults,
     }
+    .show(ui, |c| {
+        (0..rows)
+            .filter_map(|k| cells(k, c))
+            .map(|(lead, text)| crate::columns::fit_texts(&p, "", lead, [text.as_str()]))
+            .fold(
+                crate::columns::fit_texts(&p, titles[c], 0.0, std::iter::empty()),
+                f32::max,
+            )
+    });
+    let rights = spans.iter().map(|&(_, x1)| x1).collect();
     // The rows: the shared row list under the header (its frame on the list's).
-    (left, winui::rect(report_body(winui::rect(rc))))
+    (left, winui::rect(report_body(winui::rect(rc))), rights)
 }
 
 /// A report list (header 25 px, rows 17 px): `cols` are (title, right edge in client x).
@@ -8204,7 +8506,15 @@ fn report(
     grid: bool,
     id: &str,
 ) -> (bool, bool) {
-    let (left, body) = report_head(ui, o, rc, cols, id);
+    let (left, body, rights) = report_head(
+        ui,
+        o,
+        rc,
+        cols,
+        id,
+        &|k, c| rows[k].get(c).map(|t| (6.0, t.clone())),
+        rows.len(),
+    );
     let gridc = winui::GRID();
     let ev = winui::row_list(
         ui,
@@ -8233,8 +8543,7 @@ fn report(
                 );
             }
             let mut cx = left;
-            for (i, (_, right)) in cols.iter().enumerate() {
-                let right = o.x + right;
+            for (i, &right) in rights.iter().enumerate() {
                 if grid {
                     fill(clip, right + 1.0, top, right + 1.0, top + 16.0, gridc);
                 }
@@ -8333,7 +8642,23 @@ fn review_list(
             }
         })
         .collect();
-    let (left, body) = report_head(ui, o, rc, cols, id);
+    // A row's first text starts after its indent, its arrow and its box.
+    let lead = |k: usize, c: usize| {
+        if c == 0 {
+            4.0 + 16.0 * rows[k].1 + 16.0 + 13.0 + 6.0
+        } else {
+            6.0
+        }
+    };
+    let (left, body, rights) = report_head(
+        ui,
+        o,
+        rc,
+        cols,
+        id,
+        &|k, c| rows[k].0.get(c).map(|t| (lead(k, c), t.clone())),
+        rows.len(),
+    );
     let gridc = winui::GRID();
     let (mut toggle, mut flip) = (None, None);
     let ev = winui::row_list(
@@ -8399,8 +8724,7 @@ fn review_list(
                 ),
             }
             let mut cx = left;
-            for (i, (_, right)) in cols.iter().enumerate() {
-                let right = o.x + right;
+            for (i, &right) in rights.iter().enumerate() {
                 fill(clip, right + 1.0, top, right + 1.0, top + 16.0, gridc);
                 let from = if i == 0 { glyph.x + 13.0 } else { cx };
                 winui::fit(
@@ -8882,9 +9206,10 @@ mod tests {
         let ctx = context();
         let settings = Settings::default();
         let mut dlg = OptionsDialog::new(&settings, std::path::Path::new("."), Vec::new());
-        // The rows are 15 apart on macOS from y 94: the tray panel's is the 9th, the Dock's the
-        // 10th (then Send crash reports automatically, #2707).
-        let (panel, dock) = (94.0 + 15.0 * 8.0 + 6.0, 94.0 + 15.0 * 9.0 + 6.0);
+        // The tray panel's row is the 11th, the Dock's the 12th (then Send crash reports
+        // automatically, #2707), after Delete files for good (#2661).
+        let row = |k: f32| GENERAL_TOP + GENERAL_STEP * k + 6.0;
+        let (panel, dock) = (row(10.0), row(11.0));
         frame(&ctx, Vec::new(), |ui| dlg.general(ui, Pos2::ZERO));
         click(&ctx, pos2(36.0, dock), |ui| dlg.general(ui, Pos2::ZERO));
         assert!(dlg.s.hide_dock_on_close);
@@ -8920,7 +9245,8 @@ mod tests {
             dlg.sub,
             Some(Sub::Progress {
                 show: false,
-                minimized: false
+                minimized: false,
+                stack: true
             })
         ));
     }
@@ -8931,17 +9257,18 @@ mod tests {
         let ctx = context();
         let mut show = true;
         let mut minimized = false;
+        let mut stack = true;
         let mut out = Outcome::Open;
         frame(&ctx, Vec::new(), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized)
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack)
         });
         click(&ctx, pos2(34.0, 94.0), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized);
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
         });
         assert!(!show);
         assert!(matches!(out, Outcome::Open));
-        click(&ctx, pos2(268.0, 174.0), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized);
+        click(&ctx, pos2(268.0, 220.0), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
         });
         assert!(matches!(out, Outcome::Done(())));
         assert!(!show);
@@ -8953,18 +9280,49 @@ mod tests {
         let ctx = context();
         let mut show = true;
         let mut minimized = false;
+        let mut stack = true;
         let mut out = Outcome::Open;
         frame(&ctx, Vec::new(), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized)
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack)
         });
         click(&ctx, pos2(34.0, 72.0), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized);
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
         });
         assert!(show && minimized);
-        click(&ctx, pos2(268.0, 174.0), |ui| {
-            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized);
+        click(&ctx, pos2(268.0, 220.0), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
         });
         assert!(matches!(out, Outcome::Done(())));
         assert!(show && minimized);
+        assert!(stack);
+    }
+
+    /// #3020: "Stack download windows in a corner of the screen" is on until unticked, and OK
+    /// keeps it off; ticked again, on.
+    #[test]
+    fn the_download_progress_dialog_turns_the_stack_off_and_on() {
+        let ctx = context();
+        let mut show = true;
+        let mut minimized = false;
+        let mut stack = Settings::default().stack_download_windows;
+        assert!(stack);
+        let mut out = Outcome::Open;
+        frame(&ctx, Vec::new(), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack)
+        });
+        click(&ctx, pos2(20.0, 184.0), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
+        });
+        assert!(!stack);
+        assert!(matches!(out, Outcome::Open));
+        click(&ctx, pos2(268.0, 220.0), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
+        });
+        assert!(matches!(out, Outcome::Done(())));
+        assert!(!stack && show && !minimized);
+        click(&ctx, pos2(20.0, 184.0), |ui| {
+            out = progress_dialog(ui, Pos2::ZERO, &mut show, &mut minimized, &mut stack);
+        });
+        assert!(stack);
     }
 }

@@ -31,8 +31,6 @@ debug-code | crates/app/src/secrets.rs | eprintln!("Error: {f}") | --forget-sign
 debug-code | crates/app/src/i18n.rs | eprintln!("translations: {p}") | a catalog problem found when the catalogs load, for whoever runs MDM from a terminal; the catalog tests keep one from shipping
 debug-code | crates/app/src/pacfetch.rs | eprintln!( | a proxy script that can't be fetched, said on the terminal MDM runs from (an English message for a person, not a debug print); a candidate for the log as well
 
-# private-path
-private-path | CLAUDE.md | @notes/ | the agent guide's include of an optional, git-ignored notes file; it names no computer or person
 
 # english-row: words a language uses as they are in English (a native speaker kept them on Weblate).
 english-row | i18n/it.tsv | Offline | Italian uses "offline" as it is (kept by an Italian translator on Weblate)

@@ -1643,6 +1643,10 @@
 #. Import settings: a category's folder (Options → Save to)
 #, machine
 	Category folder	ವರ್ಗದ ಫೋಲ್ಡರ್
+#. message or event log entry in the main window
+#. title of an error preparing the download category folders
+#, machine
+	Category folders	ವರ್ಗ ಫೋಲ್ಡರ್‌ಗಳು
 #. text in categories.rs
 #, machine
 	Category properties	ವರ್ಗದ ಗುಣಲಕ್ಷಣಗಳು
@@ -2200,6 +2204,11 @@
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: the proxy set in Options ({proxy}, its address) didn't let MDM connect
 #, machine
 	could not connect through the proxy {proxy}	ಪ್ರಾಕ್ಸಿ {proxy} ಮೂಲಕ ಸಂಪರ್ಕಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ
+#. text in categories.rs
+#. a category folder couldn't be created; {folder} is its path, {error} is the system's explanation
+#. {error} = an error message (keep the braces as they are)
+#, machine
+	Could not create {folder}: {error}	{folder} ರಚಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ: {error}
 #. text in errors.rs
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: its server ({host}) couldn't be reached
 #. {host} = a server name such as "example.com" (keep the braces as they are)
@@ -11521,6 +11530,8 @@ extension	All	ಎಲ್ಲಾ
 #. the trailing ... means it is still going on: keep it
 #, machine
 extension	All qualities and subtitles...	ಎಲ್ಲಾ ಗುಣಮಟ್ಟಗಳು ಮತ್ತು ಉಪಶೀರ್ಷಿಕೆಗಳು...
+#, machine
+extension	Allow on all sites	ಎಲ್ಲಾ ಸೈಟ್‌ಗಳಲ್ಲಿ ಅನುಮತಿಸಿ
 #. text in the browser extension
 #. choice under Send downloads to: an MDM running on another computer of the network, such as a home server; keep the name Mister Download Manager as it is
 #, machine
@@ -11807,6 +11818,10 @@ extension	It's smaller than the minimum size in Options → File types.	ಇದ�
 #, machine
 extension	Its address is in Options → File types, addresses left to the browser.	ಅದರ ವಿಳಾಸವು ಆಯ್ಕೆಗಳು → ಫೈಲ್ ಪ್ರಕಾರಗಳು, ಬ್ರೌಸರ್‌ಗೆ ಬಿಟ್ಟ ವಿಳಾಸಗಳಲ್ಲಿದೆ.
 #. text in the browser extension
+#. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
+#, machine
+extension	Its downloads go to the browser until you turn this off or close the browser	ನೀವು ಇದನ್ನು ಆಫ್ ಮಾಡುವವರೆಗೆ ಅಥವಾ ಬ್ರೌಸರ್ ಮುಚ್ಚುವವರೆಗೆ ಅದರ ಡೌನ್‌ಲೋಡ್‌ಗಳು ಬ್ರೌಸರ್‌ಗೆ ಹೋಗುತ್ತವೆ
+#. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
 extension	Its file is no longer where it was saved (moved or deleted).	ಅದರ ಫೈಲ್ ಅನ್ನು ಉಳಿಸಿದ ಸ್ಥಳದಲ್ಲಿಲ್ಲ (ಸರಿಸಲಾಗಿದೆ ಅಥವಾ ಅಳಿಸಲಾಗಿದೆ).
@@ -12071,6 +12086,11 @@ extension	Pause	ವಿರಾಮಗೊಳಿಸಿ
 #, machine
 extension	Pause it first.	ಮೊದಲು ಅದನ್ನು ವಿರಾಮಗೊಳಿಸಿ.
 #. text in the browser extension
+#. switch at the top of the toolbar button's popup: on, this web site's downloads go to the browser's own download manager for now (until the switch is turned off or the browser is closed); the site name follows
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+#, machine
+extension	Pause on {site}	{site} ನಲ್ಲಿ ವಿರಾಮಗೊಳಿಸಿ
+#. text in the browser extension
 #. screen readers' name of a running download's Pause button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Pause {file}	{file} ವಿರಾಮಗೊಳಿಸಿ
@@ -12079,6 +12099,10 @@ extension	Pause {file}	{file} ವಿರಾಮಗೊಳಿಸಿ
 #. a download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): stopped by the user, can be resumed; short
 #, machine
 extension	Paused	ವಿರಾಮಗೊಳಿಸಲಾಗಿದೆ
+#. text in the browser extension
+#. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
+#, machine
+extension	Paused on this site: its downloads stay with the browser	ಈ ಸೈಟ್‌ನಲ್ಲಿ ವಿರಾಮಗೊಳಿಸಲಾಗಿದೆ: ಅದರ ಡೌನ್‌ಲೋಡ್‌ಗಳು ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಉಳಿಯುತ್ತವೆ
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
@@ -12188,6 +12212,10 @@ extension	Show all downloads	ಎಲ್ಲಾ ಡೌನ್‌ಲೋಡ್‌ಗ�
 #, machine
 extension	Show in folder	ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ತೋರಿಸಿ
 #. text in the browser extension
+#. Option in the toolbar button's popup, off by default: the Download video button also shows over YouTube's miniplayer (the small player in a corner of the page while you browse other videos)
+#, machine
+extension	Show the download button over YouTube's miniplayer	YouTube ನ ಮಿನಿಪ್ಲೇಯರ್ ಮೇಲೆ ಡೌನ್‌ಲೋಡ್ ಬಟನ್ ತೋರಿಸಿ
+#. text in the browser extension
 #. screen readers' name of a download's Show in folder button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Show {file} in folder	{file} ಅನ್ನು ಫೋಲ್ಡರ್‌ನಲ್ಲಿ ತೋರಿಸಿ
@@ -12278,6 +12306,8 @@ extension	The {count} finished downloads go off the list. Their files stay where
 #. note at the top of the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when downloads go to another Mister Download Manager (a server): the buttons that need the file on this computer are not offered; keep the name Mister Download Manager as it is
 #, machine
 extension	These are the downloads of the Mister Download Manager at {server}. Open their files there.	ಇವು {server} ನಲ್ಲಿರುವ Mister Download Manager ನ ಡೌನ್‌ಲೋಡ್‌ಗಳು. ಅವುಗಳ ಫೈಲ್‌ಗಳನ್ನು ಅಲ್ಲಿ ತೆರೆಯಿರಿ.
+#, machine
+extension	This browser doesn't let Mister Download Manager read web sites yet, so their downloads stay with the browser.	ಈ ಬ್ರೌಸರ್ ಇನ್ನೂ Mister Download Manager ಗೆ ವೆಬ್‌ಸೈಟ್‌ಗಳನ್ನು ಓದಲು ಬಿಡುವುದಿಲ್ಲ, ಆದ್ದರಿಂದ ಅವುಗಳ ಡೌನ್‌ಲೋಡ್‌ಗಳು ಬ್ರೌಸರ್‌ನಲ್ಲೇ ಉಳಿಯುತ್ತವೆ.
 #. text in the browser extension
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
@@ -12343,6 +12373,14 @@ extension	Use advanced browser integration is off in Options → General.	ಆಯ
 #. tab above the list of qualities in the menu under the download button over a video: the choices that include picture (video with sound); short, one word
 #, machine
 extension	Video	ವೀಡಿಯೊ
+#. text in the browser extension
+#. Heading in the toolbar button's popup, This page tab: the page's video with its qualities (1080p, 720p, audio only...) to download, as the Download video button's menu lists them
+#, machine
+extension	Video on this page	ಈ ಪುಟದಲ್ಲಿರುವ ವೀಡಿಯೊ
+#. text in the browser extension
+#. chip in the menu of the download button over a video, filtering the list of qualities: show only the picture without its sound (a video file with no audio track); also the caption above those lines; short
+#, machine
+extension	Video only, no sound	ವೀಡಿಯೊ ಮಾತ್ರ, ಧ್ವನಿ ಇಲ್ಲದೆ
 #. text in the browser extension
 #. pairing failed: codes tried too fast
 #, machine

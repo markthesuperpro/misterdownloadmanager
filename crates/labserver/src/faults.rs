@@ -44,6 +44,9 @@ pub struct Faults {
     pub fail_every: Option<u64>,
     /// The first N requests fail with 503 (a server busy when the download starts).
     pub fail_first: Option<u64>,
+    /// The 503s of `max_conns`, `fail_every` and `fail_first` say when to ask again (#2730):
+    /// `Retry-After` with this many seconds, or with `date:N`, an HTTP date N seconds ahead.
+    pub retry_after: Option<String>,
     /// Ignore `Range` and always send the whole file with 200.
     #[serde(deserialize_with = "flag_opt")]
     pub no_range: Option<bool>,
@@ -155,6 +158,11 @@ pub struct Faults {
     /// file still served: a site that lets the browser-like connection download a file, but
     /// not in parts (#668).
     pub refuse_ranges: Option<u16>,
+    /// The edge of a CDN that serves its files only in bounded ranges of at most this many bytes
+    /// (Bilibili's Akamai mirrors, #2996): any other request (no Range, an open one, a larger one)
+    /// gets the edge's 403 page, `Server: AkamaiGHost` and HTML, as a bot check.
+    #[serde(deserialize_with = "size_opt")]
+    pub pieces_only: Option<u64>,
     /// A one-time link: the first request for this path and query is served, every later one
     /// (HEAD and ranges included) gets 410 Gone.
     #[serde(deserialize_with = "flag_opt")]
@@ -202,6 +210,7 @@ impl Faults {
             end_after: over.end_after.or(self.end_after),
             fail_every: over.fail_every.or(self.fail_every),
             fail_first: over.fail_first.or(self.fail_first),
+            retry_after: over.retry_after.clone().or(self.retry_after.clone()),
             no_range: over.no_range.or(self.no_range),
             no_range_every: over.no_range_every.or(self.no_range_every),
             html: over.html.or(self.html),
@@ -231,6 +240,7 @@ impl Faults {
             js_challenge: over.js_challenge.or(self.js_challenge),
             refuse_programs: over.refuse_programs.or(self.refuse_programs),
             refuse_ranges: over.refuse_ranges.or(self.refuse_ranges),
+            pieces_only: over.pieces_only.or(self.pieces_only),
             require_referer: over
                 .require_referer
                 .clone()
@@ -363,6 +373,10 @@ mod tests {
             Some("nhB9nTcrtoJr2B01QqQZ1g==")
         );
         // #2222: an answer without its length, and one that ends early without an error.
+        let busy = Faults::parse("max_conns=1&retry_after=date:30").unwrap();
+        assert_eq!(busy.retry_after.as_deref(), Some("date:30"));
+        let f = Faults::parse("retry_after=7").unwrap().overridden_by(&busy);
+        assert_eq!(f.retry_after.as_deref(), Some("date:30"));
         let short = Faults::parse("no_length=close&end_after=1M").unwrap();
         assert_eq!(short.no_length.as_deref(), Some("close"));
         assert_eq!(short.end_after, Some(1 << 20));

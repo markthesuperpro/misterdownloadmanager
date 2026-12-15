@@ -53,6 +53,9 @@
   "status_paused": {
     "message": "หยุดชั่วคราว: การดาวน์โหลดจะยังคงอยู่ในเบราว์เซอร์"
   },
+  "status_site_paused": {
+    "message": "หยุดชั่วคราวบนไซต์นี้: การดาวน์โหลดของไซต์นี้จะยังคงอยู่ในเบราว์เซอร์"
+  },
   "status_not_installed": {
     "message": "Mister Download Manager ไม่ได้ติดตั้ง หรือไม่ได้ตั้งค่าการรวมเบราว์เซอร์"
   },
@@ -101,6 +104,18 @@
       }
     }
   },
+  "popup_site_pause": {
+    "message": "หยุดชั่วคราวบน $site$",
+    "placeholders": {
+      "site": {
+        "content": "$1",
+        "example": "example.com"
+      }
+    }
+  },
+  "popup_site_pause_sub": {
+    "message": "การดาวน์โหลดของไซต์นี้จะไปที่เบราว์เซอร์จนกว่าคุณจะปิดตัวเลือกนี้หรือปิดเบราว์เซอร์"
+  },
   "popup_open": {
     "message": "เปิด Mister Download Manager"
   },
@@ -124,6 +139,12 @@
   },
   "popup_store_chrome": {
     "message": "เพิ่มจาก Chrome Web Store"
+  },
+  "popup_access": {
+    "message": "เบราว์เซอร์นี้ยังไม่อนุญาตให้ Mister Download Manager อ่านเว็บไซต์ การดาวน์โหลดจากเว็บไซต์เหล่านั้นจึงยังอยู่กับเบราว์เซอร์"
+  },
+  "popup_access_allow": {
+    "message": "อนุญาตในทุกไซต์"
   },
   "popup_store_firefox": {
     "message": "เพิ่มจาก addons.mozilla.org"
@@ -410,6 +431,9 @@
   },
   "popup_video_hide_fullscreen": {
     "message": "ซ่อนปุ่มดาวน์โหลดเมื่อเต็มหน้าจอ"
+  },
+  "popup_video_miniplayer": {
+    "message": "แสดงปุ่มดาวน์โหลดบนมินิเพลเยอร์ของ YouTube"
   },
   "popup_video_hide_fullscreen_title": {
     "message": "ขณะที่หน้าเว็บแสดงผลแบบเต็มหน้าจอ วิดีโอจะไม่แสดงปุ่มดาวน์โหลดวิดีโอ"
@@ -833,6 +857,9 @@
   "video_filter_audio": {
     "message": "เฉพาะเสียง"
   },
+  "video_filter_silent": {
+    "message": "เฉพาะวิดีโอ ไม่มีเสียง"
+  },
   "video_filter_kind": {
     "message": "แสดง"
   },
@@ -932,5 +959,8 @@
   },
   "video_sub_none": {
     "message": "ไม่มี"
+  },
+  "popup_video_qualities": {
+    "message": "วิดีโอในหน้านี้"
   }
 }

@@ -17,6 +17,14 @@ them as the arrows move.
 On Linux, screen readers (Orca) don't read MDM's windows yet; the keyboard works there as
 everywhere.
 
+**Less motion.** On Windows, MDM follows **Animation effects** (**Settings → Accessibility →
+Visual effects**; in Control Panel, **Animate controls and elements inside windows**): turn it
+off and MDM's own motion stops too, so a section folding open and a scroll come at once instead
+of sliding. Turn it back on and they slide again within 2 seconds, without restarting MDM.
+
+![Keyboard shortcuts: every key the main window answers, group by group](images/help/keyboard-shortcuts-window.webp)
+*Help → Keyboard shortcuts: the same list, in MDM.*
+
 ## Adding and finding
 
 | Keys | What they do |
@@ -79,6 +87,7 @@ a branch, and **Home** / **End** go to the first / last node.
 | **Left** / **Right** | The menu before / after; in a submenu, **Left** closes it |
 | **Enter**, or an item's underlined letter | Run the highlighted item |
 | **Esc** | Close a menu or dialog (an open drop-down list first) |
+| **⌘W** | On a Mac: close the current dialog, or close the main window to the menu bar (follows **Keep running when closing the window** and **Hide the Dock icon when closing the main window**) |
 | **Enter** | In **Download File Info**: **Start Download** |
 | **Tab** | Move between the toolbar, the **Categories** pane and the download list |
 | **Up** / **Down**, **Left** / **Right** | In the **Categories** pane: the next category; close or open a branch |
@@ -104,7 +113,7 @@ A window larger than the screen at a big interface size scrolls.
 | Type a name | Jump to the item that starts with it, in a list or a drop-down |
 | **Delete** | Remove the selected item of a list (a login, an exception, a queue: asks first) |
 
-In **Add URL**'s address and **Download File Info**'s **Save As**, **Up** / **Down** go through
+In **Add URL**'s address and **Download File Info**'s **Save to**, **Up** / **Down** go through
 the addresses and folders used before.
 
 Right-click any text box for **Undo**, **Cut**, **Copy**, **Paste**, **Delete** and **Select

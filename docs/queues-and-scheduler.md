@@ -17,6 +17,7 @@ You can add your own queues in the Scheduler, or with **Create new queue** in a 
 
 - In **Download File Info**, click **Download Later** and pick the queue.
 - Or select downloads in the list, right-click and choose **Add to queue**, then the queue. A download that is already in a queue shows **Move to queue** instead.
+- Or drag them from the list onto a queue under **Queues** in the categories pane. The queue you can drop on is highlighted, and a tip says how many downloads move there; let go anywhere else, or press **Escape**, and nothing changes. Hold the pointer over a closed **Queues** for a moment to open it. Dragging works like **Move to queue**: a download in another queue leaves it, a running download keeps running, and finished downloads go only to a synchronization queue. The downloads join the end of the queue in the order the list shows them.
 - To take a download out of its queue, right-click it and choose **Delete from queue**. The download stays in the list.
 
 The **Q** column shows which downloads are in a queue. Under **Queues** in the categories pane, select a queue to see only its downloads.
@@ -38,7 +39,7 @@ Open it with **Scheduler** on the toolbar or **Downloads → Scheduler**. Right-
 
 The queues are on the left, with **Download limits** below them. The right side shows the selected queue on two tabs, **Schedule** and **Files in the queue**.
 
-Drag the window's edge, or maximize it, to make it bigger: the list of queues grows taller, and **Files in the queue** shows more files and wider columns. The Scheduler opens again at the size you left it.
+Drag the window's edge, or maximize it, to make it bigger: the list of queues grows taller, and **Files in the queue** shows more files and has room for wider columns. The Scheduler opens again at the size you left it.
 
 - **New queue** asks for a name and adds a queue. **Delete** removes one of your own queues; the two built-in queues can't be deleted. A deleted queue's downloads stay in the list.
 - **Start now** and **Stop** run or halt the selected queue straight away.
@@ -118,7 +119,8 @@ Hang up, Exit and Turn off wait until no download is running or finishing any mo
 ## Files in the queue
 
 - **Download [N] files at the same time** — how many of the queue's downloads run together. The rest wait their turn. A torrent that gets no data for 5 minutes (it finds no peers, or none that send) doesn't hold its place: it keeps running and looking for peers, and the next download starts meanwhile. Once data comes again it counts again (the queue starts nothing new until one of its downloads is done). Its event log says when it stalled.
-- The list shows the queue's downloads in the order they will run. Drag a file to the line where you want it to run. Ctrl- or Shift-select several files to move them together, in their current order. Hold near the top or bottom to scroll a long queue, then choose **Apply**. The arrow buttons move the selection down or up one place, and the cross takes it out of the queue.
+- The list shows the queue's downloads in the order they will run. Drag a file to the line where you want it to run. Ctrl- or Shift-select several files to move them together, in their current order. To select several with the mouse alone, draw a box, as in File Explorer's details view: a drag on a file's name moves the file, while a drag from the empty part of another column (Size, Status, Time left), from right of the columns or from below the last file draws a box, and the files it touches are selected (hold **Ctrl** to add them to what is selected). After a box, the arrow keys and Shift go on from it. Hold near the top or bottom to scroll a long queue, then choose **Apply**. The arrow buttons move the selection down or up one place, and the cross takes it out of the queue.
+- **Resize a column** of that list: drag the line between two titles, as in the main download list; double-click the line to fit the column to its longest entry, so long file names show whole. MDM keeps the widths for the next time you open the Scheduler.
 
 ## Download limits
 

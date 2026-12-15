@@ -1641,6 +1641,10 @@
 #. Import settings: a category's folder (Options → Save to)
 #, machine
 	Category folder	Folder kategori
+#. message or event log entry in the main window
+#. title of an error preparing the download category folders
+#, machine
+	Category folders	Folder kategori
 #. text in categories.rs
 #, machine
 	Category properties	Sifat kategori
@@ -2197,6 +2201,11 @@
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: the proxy set in Options ({proxy}, its address) didn't let MDM connect
 #, machine
 	could not connect through the proxy {proxy}	tidak dapat menyambung melalui proksi {proxy}
+#. text in categories.rs
+#. a category folder couldn't be created; {folder} is its path, {error} is the system's explanation
+#. {error} = an error message (keep the braces as they are)
+#, machine
+	Could not create {folder}: {error}	Tidak dapat mencipta {folder}: {error}
 #. text in errors.rs
 #. a helper (yt-dlp, ffmpeg) couldn't be downloaded: its server ({host}) couldn't be reached
 #. {host} = a server name such as "example.com" (keep the braces as they are)
@@ -11498,6 +11507,8 @@ extension	All	Semua
 #. the trailing ... means it is still going on: keep it
 #, machine
 extension	All qualities and subtitles...	Semua kualiti dan sari kata...
+#, machine
+extension	Allow on all sites	Benarkan di semua tapak
 #. text in the browser extension
 #. choice under Send downloads to: an MDM running on another computer of the network, such as a home server; keep the name Mister Download Manager as it is
 #, machine
@@ -11784,6 +11795,10 @@ extension	It's smaller than the minimum size in Options → File types.	Ia lebih
 #, machine
 extension	Its address is in Options → File types, addresses left to the browser.	Alamatnya ada dalam Pilihan → Jenis fail, alamat yang diserahkan kepada penyemak imbas.
 #. text in the browser extension
+#. under the switch Pause on (site) at the top of the toolbar button's popup: what the switch does and how long it lasts
+#, machine
+extension	Its downloads go to the browser until you turn this off or close the browser	Muat turunnya pergi ke penyemak imbas sehingga anda mematikan ini atau menutup penyemak imbas
+#. text in the browser extension
 #. said briefly in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when a download's file can't be opened, copied or shared
 #, machine
 extension	Its file is no longer where it was saved (moved or deleted).	Failnya tiada lagi di tempat ia disimpan (dialihkan atau dipadam).
@@ -12048,6 +12063,11 @@ extension	Pause	Jeda
 #, machine
 extension	Pause it first.	Jeda dahulu.
 #. text in the browser extension
+#. switch at the top of the toolbar button's popup: on, this web site's downloads go to the browser's own download manager for now (until the switch is turned off or the browser is closed); the site name follows
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+#, machine
+extension	Pause on {site}	Jeda di {site}
+#. text in the browser extension
 #. screen readers' name of a running download's Pause button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Pause {file}	Jeda {file}
@@ -12056,6 +12076,10 @@ extension	Pause {file}	Jeda {file}
 #. a download's line in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads): stopped by the user, can be resumed; short
 #, machine
 extension	Paused	Dijeda
+#. text in the browser extension
+#. tooltip of the extension's toolbar button on a tab whose site the user paused with the popup's Pause on (site) switch
+#, machine
+extension	Paused on this site: its downloads stay with the browser	Dijeda di laman ini: muat turunnya kekal bersama penyemak imbas
 #. text in the browser extension
 #. status when the user switched off taking downloads in the toolbar button's popup
 #, machine
@@ -12165,6 +12189,10 @@ extension	Show all downloads	Tunjukkan semua muat turun
 #, machine
 extension	Show in folder	Tunjukkan dalam folder
 #. text in the browser extension
+#. Option in the toolbar button's popup, off by default: the Download video button also shows over YouTube's miniplayer (the small player in a corner of the page while you browse other videos)
+#, machine
+extension	Show the download button over YouTube's miniplayer	Tunjukkan butang muat turun di atas pemain mini YouTube
+#. text in the browser extension
 #. screen readers' name of a download's Show in folder button in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads)
 #, machine
 extension	Show {file} in folder	Tunjukkan {file} dalam folder
@@ -12255,6 +12283,8 @@ extension	The {count} finished downloads go off the list. Their files stay where
 #. note at the top of the list in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when downloads go to another Mister Download Manager (a server): the buttons that need the file on this computer are not offered; keep the name Mister Download Manager as it is
 #, machine
 extension	These are the downloads of the Mister Download Manager at {server}. Open their files there.	Ini ialah muat turun Mister Download Manager di {server}. Buka failnya di sana.
+#, machine
+extension	This browser doesn't let Mister Download Manager read web sites yet, so their downloads stay with the browser.	Pelayar ini belum membenarkan Mister Download Manager membaca tapak web, jadi muat turunnya kekal dalam pelayar.
 #. text in the browser extension
 #. why a download stayed with the browser: the app's Options don't capture downloads from this browser (its box is unticked in the list of browsers)
 #, machine
@@ -12320,6 +12350,14 @@ extension	Use advanced browser integration is off in Options → General.	Guna p
 #. tab above the list of qualities in the menu under the download button over a video: the choices that include picture (video with sound); short, one word
 #, machine
 extension	Video	Video
+#. text in the browser extension
+#. Heading in the toolbar button's popup, This page tab: the page's video with its qualities (1080p, 720p, audio only...) to download, as the Download video button's menu lists them
+#, machine
+extension	Video on this page	Video pada halaman ini
+#. text in the browser extension
+#. chip in the menu of the download button over a video, filtering the list of qualities: show only the picture without its sound (a video file with no audio track); also the caption above those lines; short
+#, machine
+extension	Video only, no sound	Video sahaja, tanpa bunyi
 #. text in the browser extension
 #. pairing failed: codes tried too fast
 #, machine
