@@ -114,7 +114,7 @@ fresh_in() {
   fresh_mark "clearing the previous download folder"
   adb_with_timeout 20 shell rm -rf /sdcard/Download/MisterDownloadManager
   adb_with_timeout 20 shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-  printf '{"next_id":1,"items":[],"settings":{"language":"%s","language_asked":true,"helpers_asked":true,"extension_never_ask":true,"show_progress":false}}' "$lang" > "$OUT/.seed.json"
+  printf '{"next_id":1,"items":[],"settings":{"language":"%s","language_asked":true,"helpers_asked":true,"extension_never_ask":true,"show_progress":false,"cnl_on":true}}' "$lang" > "$OUT/.seed.json"
   fresh_mark "pushing seeded app state"
   adb_with_timeout 30 push "$OUT/.seed.json" /data/local/tmp/mdm-seed.json > /dev/null
   fresh_mark "installing seeded app state"
@@ -166,6 +166,80 @@ screens() {
   show phone-tab:downloads 2
 }
 
+# A download a browser hands MDM, its download app (#2173, docs/android.md): Add a link's sheet
+# with the name the browser gave, in light and dark.
+handed() {
+  local lang=$1
+  night no
+  show phone-tab:downloads 2
+  adb shell am start -n "$PKG/$ACTIVITY" -a android.intent.action.VIEW -d "$LAB/gen/48M/get" \
+    --es com.android.extra.filename field-recordings-2026.zip > /dev/null
+  sleep 5
+  shot "$lang-light-handed"
+  night yes
+  shot "$lang-dark-handed"
+  night no
+  back
+}
+
+# Click'n'Load (docs/android-browser.md), in light and dark: its switch in Settings → Link
+# grabber, the question about the site whose page sent links, and Link grabber with them. The page
+# is opened once: a site brings MDM in front once a minute.
+click_n_load() {
+  local lang=$1 mode m clicknload_status
+
+  # This screenshot flow belongs to the upstream Click'n'Load browser feature. The sync-preparation
+  # PR itself is tested against fork main, whose labserver deliberately doesn't have this page yet.
+  # The upstream integration PR will bring the page and Android implementation together; run the
+  # browser interaction test there instead of mistaking an absent fixture for a browser failure.
+  clicknload_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+    --max-time 5 http://127.0.0.1:8090/clicknload || true)"
+  if [ "$clicknload_status" != 200 ]; then
+    echo "::warning::Click'n'Load browser screenshots skipped: labserver /clicknload returned HTTP $clicknload_status ($lang)."
+    return 0
+  fi
+
+  for mode in yes no; do
+    night "$mode"
+    [ "$mode" = yes ] && m=dark || m=light
+    show phone-settings:grabber 3
+    shot "$lang-$m-clicknload-settings"
+  done
+  show phone-tab:downloads 2
+  # Open it as a real web link, through MainActivity's ordinary ACTION_VIEW handler.
+  # This is the same path Android uses when another app opens an HTTP link in MDM.
+  adb shell am start -W -n "$PKG/$ACTIVITY" \
+    -a android.intent.action.VIEW -d "$LAB/clicknload" \
+    > "$OUT/$lang-clicknload-launch.txt" 2>&1 \
+    || fail "could not launch the Click'n'Load test page ($lang; see $lang-clicknload-launch.txt)"
+
+  wait_for 60 view_there "Click'n'Load, fetch" || {
+    adb shell dumpsys activity activities > "$OUT/$lang-clicknload-activities.txt" 2>&1 || true
+    adb shell dumpsys window windows > "$OUT/$lang-clicknload-windows.txt" 2>&1 || true
+    adb logcat -d -s mdm mdm-browser chromium AndroidRuntime ActivityTaskManager \
+      > "$OUT/$lang-clicknload-logcat.txt" 2>&1 || true
+    adb shell uiautomator dump /sdcard/mdm-clicknload.xml \
+      > "$OUT/$lang-clicknload-ui-dump.log" 2>&1 || true
+    adb shell cat /sdcard/mdm-clicknload.xml \
+      > "$OUT/$lang-clicknload-ui.xml" 2>&1 || true
+    adb exec-out screencap -p > "$OUT/$lang-clicknload-failed.png" 2>/dev/null || true
+    fail "the browser did not render the Click'n'Load test page ($lang; see $lang-clicknload-*)"
+  }
+  tap_view "Click'n'Load"
+  sleep 5
+  shot "$lang-light-clicknload-asks"
+  night yes
+  shot "$lang-dark-clicknload-asks"
+  # The main button is at the reading's end: on the left in Arabic.
+  if [ "$lang" = ar ]; then tap_sheet_main rtl; else tap_sheet_main; fi
+  sleep 4
+  shot "$lang-dark-clicknload-list"
+  night no
+  shot "$lang-light-clicknload-list"
+  back
+  show phone-tab:downloads 2
+}
+
 adb install -r "$APK" > /dev/null
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 0
@@ -200,6 +274,8 @@ for lang in $LANGS; do
   adb shell settings put system font_scale 1.0
   sleep 3
   night no
+  handed "$lang"
+  click_n_load "$lang"
   if [ "$lang" = en ]; then
     echo "== en, a tablet's screen (800 x 1280 dp)"
     adb shell wm size 1600x2560
@@ -226,7 +302,7 @@ done
 # What TalkBack reads (#2492): the app fresh on its empty Downloads screen and on Settings, with
 # TalkBack on, their accessibility trees as uiautomator reads them (the tree TalkBack reads),
 # kept as `talkback-<screen>.xml`, Settings after a trip to the home screen and back. The
-# navigation bar's four tabs and the Add link button must be named there: the app's screen once
+# navigation bar's five tabs and the Add link button must be named there: the app's screen once
 # read as one unlabelled view. On an empty list nothing moves, so the tree settles for
 # uiautomator. Skipped (said so) where the image has no TalkBack.
 TALKBACK=com.google.android.marvin.talkback
@@ -385,9 +461,8 @@ talkback() {
       talkback_fail "could not capture the $screen screenshot" "$status"
     fi
     echo "shot talkback-$screen"
-    # The Home dashboard is shown within Downloads; it is not a fifth bottom-navigation tab.
-    # Assert only the four actual navigation destinations exposed to TalkBack.
-    for name in Downloads Browser Queues Settings "Add link"; do
+    # Assert all five bottom-navigation destinations and the Add link button exposed to TalkBack.
+    for name in Home Downloads Browser Queues Settings "Add link"; do
       [ "$screen" = settings ] && [ "$name" = "Add link" ] && continue
       grep -qE "(text|content-desc)=\"${name}\"" "$OUT/talkback-$screen.xml" \
         || missing="$missing $screen:'$name'"
