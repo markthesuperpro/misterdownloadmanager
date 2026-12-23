@@ -192,9 +192,10 @@ click_n_load() {
   # PR itself is tested against fork main, whose labserver deliberately doesn't have this page yet.
   # The upstream integration PR will bring the page and Android implementation together; run the
   # browser interaction test there instead of mistaking an absent fixture for a browser failure.
-  if ! curl --fail --silent --show-error --max-time 5 \
-      http://127.0.0.1:8090/clicknload -o /dev/null; then
-    echo "::warning::Click'n'Load browser screenshots skipped: this revision's labserver has no /clicknload fixture ($lang)."
+  clicknload_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
+    --max-time 5 http://127.0.0.1:8090/clicknload || true)"
+  if [ "$clicknload_status" != 200 ]; then
+    echo "::warning::Click'n'Load browser screenshots skipped: labserver /clicknload returned HTTP $clicknload_status ($lang)."
     return 0
   fi
 
