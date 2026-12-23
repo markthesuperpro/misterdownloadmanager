@@ -117,12 +117,13 @@ jobs:
             echo "Preserved fork README.md."
           fi
 
-          # The Android screenshot script had overlapping fork/upstream changes. Its reviewed
-          # combination is committed on fork main; use it only for this exact upstream blob. A later
-          # upstream revision must be reconciled manually rather than silently discarding new changes.
+          # The Android screenshot script has overlapping fork/upstream changes. The fork version below
+          # includes the upstream handed-link and Click'n'Load screenshot coverage, while retaining
+          # fork-specific language sharding and bounded adb diagnostics. Use it only for this exact
+          # reviewed upstream blob; later upstream edits must be reconciled before syncing.
           if git ls-files -u -- tools/shots/android.sh | grep -q .; then
             upstream_android_blob="$(git rev-parse "$upstream:tools/shots/android.sh")"
-            expected_upstream_android_blob="bb4eb0a4a93fa866c2d20d3a21c58083f834e3d1"
+            expected_upstream_android_blob="d61457f769e69a16f921b20b4777c5837e3c13ea"
 
             if [ "$upstream_android_blob" != "$expected_upstream_android_blob" ]; then
               echo "::error::tools/shots/android.sh changed upstream; review and reconcile it before syncing."
