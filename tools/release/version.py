@@ -46,7 +46,10 @@ CASES = Path(__file__).resolve().with_name("version-cases.json")
 NUM = r"(0|[1-9][0-9]{0,3})"
 FORMAT = re.compile(rf"{NUM}\.{NUM}\.{NUM}(?:-pre\.([1-9][0-9]{{0,3}}))?")
 # The [workspace.package] table's version line (the only one this file reads or writes).
-LINE = re.compile(r'(?ms)^\[workspace\.package\]\s*$.*?^version\s*=\s*"([^"]*)"')
+# Stop at the next table: a dependency can have its own version line.
+LINE = re.compile(r'(?m)^\[workspace\.package\][ \t]*\r?\n'
+                  r'(?:(?![ \t]*\[)[^\n]*\n)*?'
+                  r'^version[ \t]*=[ \t]*"([^"\r\n]*)"')
 FORMS = ("display", "base", "pre", "tag", "win4", "apple", "deb", "rpm", "addon", "addon_name")
 TOP = 65535
 
@@ -199,9 +202,18 @@ def set_version(root: Path, new: str, *, lock: bool = True) -> str:
     m = LINE.search(text)
     if not m:
         raise SystemExit("no [workspace.package] version in Cargo.toml")
-    path.write_bytes((text[: m.start(1)] + v.display + text[m.end(1):]).encode("utf-8"))
+    updated = (text[: m.start(1)] + v.display + text[m.end(1):]).encode("utf-8")
+    path.write_bytes(updated)
     if lock:
-        subprocess.run(["cargo", "update", "--workspace", "--offline"], cwd=root, check=True)
+        try:
+            subprocess.run(["cargo", "update", "--workspace", "--offline"], cwd=root, check=True)
+        except (OSError, subprocess.CalledProcessError, KeyboardInterrupt):
+            # Undo only our own write. A local edit made while Cargo ran must survive.
+            if path.is_file() and path.read_bytes() == updated:
+                path.write_bytes(text.encode("utf-8"))
+            else:
+                print("warning: Cargo.toml changed during the update. Check its version.", file=sys.stderr)
+            raise
     return v.display
 
 
@@ -250,7 +262,8 @@ def main(argv: list[str]) -> int:
         print(f"Cargo.toml and Cargo.lock now say {v}. "
               + (f"The changelog: `python tools/release/changelog.py release {v} --date <date>` "
                  "(changes/ into ## [" + v + "]); " if "-" not in v else "")
-              + "ROADMAP.md by hand; RELEASING.md has the rest.")
+              + "ROADMAP.md: `python tools/release/roadmap.py assemble`, then its version's "
+                "section by hand; RELEASING.md has the rest.")
     elif cmd == "decode":
         print(decode_addon(rest[0]))
     else:

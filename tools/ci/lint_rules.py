@@ -18,7 +18,7 @@ Exceptions, each with its reason:
 A rule of level "warning" (security-wording) is reported and never fails the run.
 
 The pull request's description (Verified / Not verified lines, ROADMAP.md, the changelog's
-entry in changes/, no private path: private_paths() below) is checked by
+entry in changes/ and the roadmap's in roadmap/, no private path: private_paths() below) is checked by
 tools/ci/pr_body.py; new rows of the translation catalogs that only copy the English
 by tools/i18n/reviewed_guard.py. Standard library only. Tests: tools/ci/tests/test_lint_rules.py.
 """
@@ -45,6 +45,10 @@ try:
     import changelog as mdm_changelog  # noqa: E402
 except ImportError:  # only the changelog rule needs it, and says so
     mdm_changelog = None
+try:
+    import roadmap as mdm_roadmap  # noqa: E402  (tools/release/roadmap.py, found the same way)
+except ImportError:  # only the roadmap rules need it, and say so
+    mdm_roadmap = None
 
 ALLOWLIST = "tools/ci/lint_allowlist.txt"
 # The checker and its tests quote the very patterns they look for.
@@ -423,6 +427,59 @@ def check_android_exported(tree: Tree) -> Iterator[Finding]:
                               f"{m.group(1)} {name} is exported to every app", name)
 
 
+# ---- a browser's activity is no download app --------------------------------------------------
+
+# activity-alias first: `\b` holds between "activity" and "-alias".
+COMPONENT_BLOCK = re.compile(r"<(activity-alias|activity)\b([^>]*?)(?:/>|>(.*?)</\1>)", re.S)
+INTENT_FILTER = re.compile(r"<intent-filter\b[^>]*>(.*?)</intent-filter>", re.S)
+WEB_SCHEME = re.compile(r'android:scheme\s*=\s*"https?"')
+VIEW_ACTION = re.compile(r'android:name\s*=\s*"android\.intent\.action\.VIEW"')
+MIME_TYPE = re.compile(r"android:mimeType\s*=")
+
+
+def check_android_download_target(tree: Tree) -> Iterator[Finding]:
+    for path in tree.paths():
+        if not path.endswith("AndroidManifest.xml"):
+            continue
+        text = tree.text(path) or ""
+        for m in COMPONENT_BLOCK.finditer(text):
+            web = [f for f in INTENT_FILTER.findall(m.group(3) or "")
+                   if VIEW_ACTION.search(f) and WEB_SCHEME.search(f)]
+            typed = any(MIME_TYPE.search(f) for f in web)
+            untyped = any(not MIME_TYPE.search(f) for f in web)
+            if typed and untyped:
+                name = dict(ATTR.findall(m.group(2))).get("name", "?")
+                n = text.count("\n", 0, m.start()) + 1
+                yield Finding("android-download-target", path, n,
+                              f"{m.group(1)} {name} opens web pages and takes typed file links",
+                              name)
+
+
+# ---- an alias of a native activity names its library ------------------------------------------
+
+LIB_NAME = re.compile(r'<meta-data\b[^>]*android:name\s*=\s*"android\.app\.lib_name"[^>]*>', re.S)
+TARGET = re.compile(r'android:targetActivity\s*=\s*"([^"]*)"')
+
+
+def check_android_alias_lib_name(tree: Tree) -> Iterator[Finding]:
+    for path in tree.paths():
+        if not path.endswith("AndroidManifest.xml"):
+            continue
+        text = tree.text(path) or ""
+        blocks = list(COMPONENT_BLOCK.finditer(text))
+        native = {dict(ATTR.findall(m.group(2))).get("name") for m in blocks
+                  if m.group(1) == "activity" and LIB_NAME.search(m.group(3) or "")}
+        for m in blocks:
+            target = TARGET.search(m.group(2))
+            if m.group(1) == "activity-alias" and target and target.group(1) in native \
+                    and not LIB_NAME.search(m.group(3) or ""):
+                name = dict(ATTR.findall(m.group(2))).get("name", "?")
+                n = text.count("\n", 0, m.start()) + 1
+                yield Finding("android-alias-lib-name", path, n,
+                              f"activity-alias {name} of {target.group(1)} doesn't name its native library",
+                              name)
+
+
 # ---- #18 merge-conflict markers -----------------------------------------------------------------
 
 CONFLICT = re.compile(r"^(?:<{7}|>{7}|\|{7})(?: |$)")
@@ -729,7 +786,7 @@ SECURITY_WORDS = re.compile(
     r"(?i)\b(?:vulnerab\w*|exploit\w*|CVE-\d+-\d+|RCE|remote code execution|\w*injection"
     r"|bypass(?!\s+list)\w*|XSS|CSRF|SSRF|(?:path|directory) traversal|privilege escalation"
     r"|arbitrary (?:code|file))\b")
-CHANGELOG_PATH = re.compile(r"^(?:CHANGELOG\.md|changes/.+)$")
+CHANGELOG_PATH = re.compile(r"^(?:CHANGELOG\.md|(?:changes|roadmap)/.+)$")
 
 
 def check_security_wording(tree: Tree) -> Iterator[Finding]:
@@ -740,7 +797,7 @@ def check_security_wording(tree: Tree) -> Iterator[Finding]:
         for n in sorted(added):
             if n <= len(lines) and (m := SECURITY_WORDS.search(lines[n - 1])):
                 yield Finding("security-wording", path, n,
-                              f"a changelog line says \"{m.group(0)}\"", lines[n - 1])
+                              f"a changelog or roadmap line says \"{m.group(0)}\"", lines[n - 1])
 
 
 # ---- #24 untranslated text joined to translated text keeps its direction (diff) -----------------
@@ -904,15 +961,11 @@ def check_doc_links(tree: Tree) -> Iterator[Finding]:
 
 # ---- #24 the changelog's entries are files in changes/ ------------------------------------------
 
-FRAGMENT_WHERE = re.compile(r"^changes/[^:\s]+?:(?:(\d+):)?\s*")
+FRAGMENT_WHERE = re.compile(r"^(?:changes|roadmap)/[^:\s]+?:(?:(\d+):)?\s*")
 
 
-def check_changelog(tree: Tree) -> Iterator[Finding]:
-    if mdm_changelog is None:
-        yield Finding("changelog", "tools/release/changelog.py", 0,
-                      "the changelog's reader isn't there (nor beside lint_rules.py)")
-        return
-    folder = mdm_changelog.FOLDER + "/"
+def check_fragments(tree: Tree, rule: str, folder: str, parse: Callable) -> Iterator[Finding]:
+    """The files of a folder of fragments, each read by `parse(name, text)`."""
     for path in tree.paths():
         if not path.startswith(folder):
             continue
@@ -920,20 +973,29 @@ def check_changelog(tree: Tree) -> Iterator[Finding]:
         if name in mdm_changelog.NOT_FRAGMENTS:
             continue
         if "/" in name:
-            yield Finding("changelog", path, 0, f"a file in a folder of {folder}; fragments sit "
+            yield Finding(rule, path, 0, f"a file in a folder of {folder}; fragments sit "
                           f"directly in {folder}", name)
             continue
         text = tree.text(path)
         if text is None:
-            yield Finding("changelog", path, 0, "not a UTF-8 text file", name)
+            yield Finding(rule, path, 0, "not a UTF-8 text file", name)
             continue
         try:
-            mdm_changelog.parse_fragment(name, text)
+            parse(name, text)
         except mdm_changelog.FragmentError as e:
             m = FRAGMENT_WHERE.match(str(e))
             n = int(m.group(1)) if m and m.group(1) else 0
             what = str(e)[m.end():] if m else str(e)
-            yield Finding("changelog", path, n, what, tree.lines(path)[n - 1] if n else name)
+            yield Finding(rule, path, n, what, tree.lines(path)[n - 1] if n else name)
+
+
+def check_changelog(tree: Tree) -> Iterator[Finding]:
+    if mdm_changelog is None:
+        yield Finding("changelog", "tools/release/changelog.py", 0,
+                      "the changelog's reader isn't there (nor beside lint_rules.py)")
+        return
+    yield from check_fragments(tree, "changelog", mdm_changelog.FOLDER + "/",
+                               mdm_changelog.parse_fragment)
     text = tree.text(mdm_changelog.CHANGELOG)
     if text is None:
         return
@@ -949,6 +1011,82 @@ def check_changelog(tree: Tree) -> Iterator[Finding]:
     if len(stray) > 3:
         yield Finding("changelog", mdm_changelog.CHANGELOG, 0,
                       f"and {len(stray) - 3} more lines like these in [Unreleased]")
+
+
+# ---- a ROADMAP entry cut off before its area issue ----------------------------------------------
+
+# Keeping both sides of two entries that end alike (`, in` and the same area issue) once kept the
+# shared last line only once, so the first entry stopped at "in" (12-18: five entries).
+def check_roadmap_cut(tree: Tree) -> Iterator[Finding]:
+    lines = tree.lines("ROADMAP.md")
+    for n, line in enumerate(lines, 1):
+        nxt = lines[n] if n < len(lines) else ""
+        if line.rstrip().endswith(", in") and not nxt.startswith("  "):
+            yield Finding("roadmap-cut", "ROADMAP.md", n,
+                          "an entry ends at \", in\": its area issue's line is missing", line)
+
+
+# ---- the roadmap's new lines are files in roadmap/ -----------------------------------------------
+
+
+def check_roadmap(tree: Tree) -> Iterator[Finding]:
+    if mdm_roadmap is None:
+        yield Finding("roadmap", "tools/release/roadmap.py", 0,
+                      "the roadmap's reader isn't there (nor beside lint_rules.py)")
+        return
+    yield from check_fragments(tree, "roadmap", mdm_roadmap.KIND.folder + "/",
+                               mdm_roadmap.parse_entry)
+
+
+# Only for the files the change itself adds or edits: an item that another pull request moved
+# meanwhile must not turn everyone else's checks red. `roadmap.py check` and the release read all.
+def check_roadmap_item(tree: Tree) -> Iterator[Finding]:
+    if mdm_roadmap is None:
+        return  # check_roadmap says so
+    folder = mdm_roadmap.KIND.folder + "/"
+    entries = []
+    for path in tree.paths():
+        if path.startswith(folder) and path[len(folder):] not in mdm_changelog.NOT_FRAGMENTS:
+            try:
+                entries.append(mdm_roadmap.parse_entry(path[len(folder):], tree.text(path) or ""))
+            except mdm_changelog.FragmentError:
+                pass  # check_roadmap's
+    _, problems = mdm_roadmap.resolve(tree.lines(mdm_roadmap.ROADMAP), entries)
+    for name, what in problems:
+        path = folder + name
+        if path in (tree.added or {}):
+            n = next((n for n, line in enumerate(tree.lines(path), 1)
+                      if line.startswith("Replaces:")), 0)
+            yield Finding("roadmap-item", path, n, what, name)
+
+
+# ---- a test's App and its runtime end with the test --------------------------------------------
+
+# An App never dropped, or a runtime leaked for it, keeps its threads to the end of the test run:
+# some 200 of them were 900 threads, more than a 32-bit test program has room for (12-22: main's
+# 32-bit Windows jobs, which pull requests don't run).
+KEPT_APP = re.compile(
+    r"\bManuallyDrop\s*<\s*(?:\w+\s*::\s*)*App\s*>"
+    r"|\bManuallyDrop\s*::\s*new\s*\(\s*(?:\w+\s*::\s*)*App\s*::"
+    r"|\bmem\s*::\s*forget\s*\(\s*app\s*\)")
+KEPT_RUNTIME = re.compile(
+    r"\bBox\s*::\s*leak\s*\(\s*Box\s*::\s*new\s*\(\s*(?:\w+\s*::\s*)*"
+    r"(?:Runtime\s*::\s*new\b|Builder\s*::\s*new_(?:current|multi)_thread\b)")
+
+
+def check_test_app(tree: Tree) -> Iterator[Finding]:
+    for path in tree.paths():
+        if not (path.startswith("crates/") and path.endswith(".rs")):
+            continue
+        text = tree.text(path) or ""
+        lines = text.splitlines()
+        for rx, what in ((KEPT_APP, "an App that is never dropped"),
+                         (KEPT_RUNTIME, "a runtime leaked, its threads with it")):
+            for m in rx.finditer(text):
+                n = text.count("\n", 0, m.start()) + 1
+                # Not in a comment (the match starts after one).
+                if m.group(0)[:3] in code_part(lines[n - 1]):
+                    yield Finding("test-app", path, n, what, lines[n - 1])
 
 
 # ---- the rules --------------------------------------------------------------------------------
@@ -1006,10 +1144,40 @@ RULES = [
          "an exported Android component can be started by any app on the phone.",
          "set android:exported=\"false\"; a component that must be reachable from outside is "
          "listed."),
+    Rule("android-download-target", check_android_download_target,
+         "browsers list download apps without the activities that also open web pages (Firefox "
+         "for Android's \"open the download with another app\" leaves out every browser, by "
+         "package and activity name), so a typed file-link filter on the browser's activity is "
+         "never offered.",
+         "put the typed http(s) VIEW filter on an <activity-alias> of its own (.DownloadLink), "
+         "not on the activity that opens web pages."),
+    Rule("android-alias-lib-name", check_android_alias_lib_name,
+         "NativeActivity and GameActivity read android.app.lib_name from the component they were "
+         "started as: started through an alias without it, they load no library and the launch "
+         "fails.",
+         "repeat the target activity's <meta-data android:name=\"android.app.lib_name\"> in the "
+         "<activity-alias>."),
+    Rule("roadmap-cut", check_roadmap_cut,
+         "a ROADMAP entry that stops at \"in\" has lost the area issue it belongs to (a merge "
+         "kept two entries' identical last line once).",
+         "end the entry with its area issue's link and the closing parenthesis."),
     Rule("conflict-marker", check_conflict_marker,
          "a merge-conflict marker left in a file breaks it, silently in Markdown and catalogs.",
-         "resolve the conflict (only ROADMAP.md keeps both sides; changelog entries are files "
-         "in changes/, which don't collide)."),
+         "resolve the conflict (only ROADMAP.md keeps both sides; new lines are files in changes/ "
+         "and roadmap/, which don't collide)."),
+    Rule("roadmap", check_roadmap,
+         "pull requests that all wrote in ROADMAP.md collided there; each change's line is now a "
+         "file of its own in roadmap/, which a release puts in place (tools/release/roadmap.py), "
+         "so a line it can't place or that lost its end is caught here.",
+         "write the line as roadmap/<branch>.md: its section's heading (`### Done`, `### Being "
+         "built`...) and the one `- ` entry under it, without its sign, ending with its issue's "
+         "link (`python tools/release/roadmap.py new <Section>`; roadmap/README.md)."),
+    Rule("roadmap-item", check_roadmap_item,
+         "a roadmap line that replaces an item must name one item of ROADMAP.md, and no other "
+         "file may replace the same one, or the release can't put it in place.",
+         "copy the item's first words from ROADMAP.md after `Replaces:`, enough to name one item; "
+         "an item whose line is a file in roadmap/ is changed in that file.",
+         diff=True),
     Rule("changelog", check_changelog,
          "pull requests that all wrote at the top of CHANGELOG.md collided there; each change is "
          "now a file of its own in changes/, which the changelog's readers put in place "
@@ -1057,6 +1225,12 @@ RULES = [
          "point it at the file's or heading's current name (a heading's anchor is its text in "
          "lower case, spaces as dashes, punctuation dropped); links to other sites are checked "
          "weekly by the Docs workflow, never here."),
+    Rule("test-app", check_test_app,
+         "a test's App or runtime that never ends keeps its threads until the last test: "
+         "together they took all the address space of the 32-bit Windows test programs, which "
+         "run on main only.",
+         "make it with `TestApp` and `TestRuntime` (crates/app/src/testapp.rs), which end with "
+         "the test and save nothing; a runtime that must outlive its test is marked."),
 ]
 BY_ID = {r.id: r for r in RULES}
 

@@ -33,7 +33,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from html.parser import HTMLParser
 from pathlib import Path
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urljoin, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import sitei18n  # noqa: E402  (the site's languages)
@@ -77,10 +77,20 @@ REQUIRED = {
     "HowTo": ["name", "step"],
     "ItemList": ["itemListElement"],
 }
-ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?\d{2})?)?$")
+ISO_DATE = re.compile(r"\d{4}-\d{2}-\d{2}([T ]\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:?[0-5]\d)?)?")
 
 TITLE_MAX = 70
 DESC_MIN, DESC_MAX = 50, 170
+
+
+def iso_date(value: str) -> datetime.date | None:
+    """Check the whole timestamp, keeping its local calendar day for the sitemap comparison."""
+    if not ISO_DATE.fullmatch(value):
+        return None
+    try:
+        return datetime.datetime.fromisoformat(value).date()
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -142,7 +152,7 @@ class Reader(HTMLParser):
             if rel == "canonical":
                 p.canonical = a.get("href", "")
             elif rel == "alternate" and a.get("hreflang"):
-                p.hreflang[a["hreflang"]] = a.get("href", "")
+                p.hreflang[a["hreflang"].lower()] = a.get("href", "")
         elif tag == "h1":
             p.h1 += 1
         elif tag == "img":
@@ -199,17 +209,11 @@ def read_pages(out: Path) -> dict[str, Page]:
 
 def target_of(href: str, base: str, site: str) -> tuple[str, str] | None:
     """A link to a page of this site -> (address, fragment); None for anything else."""
-    if href.startswith(site):
-        href = href[len(site):] or "/"
-    if href.startswith(("http:", "https:", "mailto:", "tel:", "javascript:", "data:", "//")):
+    origin = urlsplit(site)
+    u = urlsplit(urljoin(site + base, href))
+    if u.scheme != origin.scheme or u.netloc.lower() != origin.netloc.lower():
         return None
-    u = urlsplit(href)
-    path = u.path
-    if not path:
-        return base, unquote(u.fragment)
-    if not path.startswith("/"):
-        path = base.rsplit("/", 1)[0] + "/" + path
-    return path, unquote(u.fragment)
+    return u.path or "/", unquote(u.fragment)
 
 
 _FILES: dict[Path, set[str]] = {}
@@ -294,7 +298,7 @@ def ld_problems(node, top: bool = True) -> list[str]:
         if t == "WebSite" and node.get("potentialAction"):
             out.append("WebSite has a SearchAction but the site has no search")
         for k in ("datePublished", "dateModified", "dateCreated", "uploadDate"):
-            if k in node and not ISO_DATE.match(str(node[k])):
+            if k in node and iso_date(str(node[k])) is None:
                 out.append(f"{t} {k} isn't an ISO 8601 date: {node[k]!r}")
     for k, v in node.items():
         if isinstance(v, (dict, list)) and k != "@context":
@@ -331,7 +335,17 @@ def read_sitemaps(out: Path, site: str) -> tuple[dict[str, str], list[str]]:
     idx = out / "sitemap.xml"
     if not idx.is_file():
         return urls, ["sitemap.xml missing"]
-    root = ET.parse(idx).getroot()
+
+    def read_root(path: Path) -> ET.Element | None:
+        try:
+            return ET.parse(path).getroot()
+        except (ET.ParseError, LookupError, OSError, ValueError) as exc:
+            probs.append(f"{path.name}: cannot read sitemap XML: {exc}")
+            return None
+
+    root = read_root(idx)
+    if root is None:
+        return urls, probs
     maps = []
     if root.tag == f"{SM}sitemapindex":
         for s in root.findall(f"{SM}sitemap"):
@@ -345,16 +359,23 @@ def read_sitemaps(out: Path, site: str) -> tuple[dict[str, str], list[str]]:
         maps.append(idx)
     today = datetime.date.today()
     for m in maps:
-        for u in ET.parse(m).getroot().findall(f"{SM}url"):
+        doc = root if m == idx else read_root(m)
+        if doc is None:
+            continue
+        if doc.tag != f"{SM}urlset":
+            probs.append(f"{m.name}: expected a sitemap urlset, got {doc.tag}")
+            continue
+        for u in doc.findall(f"{SM}url"):
             loc = u.findtext(f"{SM}loc", "")
             if not loc.startswith(site):
                 probs.append(f"{m.name}: {loc} is not on {site}")
                 continue
             lastmod = u.findtext(f"{SM}lastmod")
             if lastmod is not None:
-                if not ISO_DATE.match(lastmod):
+                day = iso_date(lastmod)
+                if day is None:
                     probs.append(f"{m.name}: {loc} lastmod {lastmod!r} isn't a date")
-                elif datetime.date.fromisoformat(lastmod[:10]) > today + datetime.timedelta(days=1):
+                elif day > today + datetime.timedelta(days=1):
                     probs.append(f"{m.name}: {loc} lastmod {lastmod} is in the future")
             path = loc[len(site):] or "/"
             if path in urls:
@@ -392,6 +413,8 @@ def audit(out: Path = OUT, site: str = SITE) -> Report:
     _FILES.pop(out, None)
     pages = read_pages(out)
     indexable = {k: p for k, p in pages.items() if not p.noindex and not p.refresh}
+    page_urls = {site + path for path in indexable}
+    language_tags = {code: tag.lower() for code, tag, *_ in [sitei18n.ENGLISH, *sitei18n.LANGS]}
     r.pages = len(pages)
     by_lang_title: dict[str, Counter] = defaultdict(Counter)
     by_lang_desc: dict[str, Counter] = defaultdict(Counter)
@@ -418,14 +441,16 @@ def audit(out: Path = OUT, site: str = SITE) -> Report:
                 f"{path} lacks {[k for k in need if not p.og.get(k)]}")
         r.check("Open Graph url = canonical", p.og.get("og:url") == p.canonical, path)
         img = p.og.get("og:image", "")
-        r.check("Open Graph image is a built file", img.startswith(site) and exists(out, urlsplit(img).path), f"{path}: {img}")
+        r.check("Open Graph image is a built file", img.startswith(site + "/") and exists(out, urlsplit(img).path), f"{path}: {img}")
         r.check("Twitter card", bool(p.twitter.get("twitter:card")), path)
         r.check("h1: exactly one", p.h1 == 1, f"{path} ({p.h1})")
         r.check("images: alt attribute", p.imgs_no_alt == 0, f"{path} ({p.imgs_no_alt} of {p.imgs})")
         if p.hreflang:
-            bad = [h for h in p.hreflang.values() if not (h.startswith(site) and exists(out, urlsplit(h).path))]
+            bad = [h for h in p.hreflang.values() if h not in page_urls]
             r.check("hreflang: every alternate is a page", not bad, f"{path}: {bad[:3]}")
-            r.check("hreflang: x-default and itself", "x-default" in p.hreflang and p.canonical in p.hreflang.values(), path)
+            # x-default points at the English page even when its own en link is missing.
+            own = p.hreflang.get(language_tags[p.lang])
+            r.check("hreflang: x-default and itself", "x-default" in p.hreflang and own == p.canonical, path)
         broken, anchors = [], []
         for href in p.links:
             t = target_of(html.unescape(href), path, site)

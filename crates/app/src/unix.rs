@@ -949,7 +949,7 @@ fn replace(path: &Path, bytes: &[u8], mode: u32) -> std::io::Result<()> {
             f.write_all(bytes)?;
             // The mode asked for, whatever the umask took away.
             f.set_permissions(std::fs::Permissions::from_mode(mode))?;
-            f.sync_all()
+            mdm_engine::disk::flush(&f)
         })
         .and_then(|()| std::fs::rename(&tmp, path));
     if written.is_err() {
@@ -2802,6 +2802,48 @@ pub fn on_wayland() -> bool {
     window_system().wayland
 }
 
+/// Linux: whether the main window can be hidden, with the notification area's icon as the way
+/// back. X11's always. A Wayland window is taken off the screen (unmapped) and mapped again as a
+/// new one; a desktop with a dock or a taskbar minimizes it there instead, as before. Hyprland,
+/// sway and other window managers have nowhere to minimize to and ignore it: the window stayed on
+/// the screen (#3615).
+#[cfg(target_os = "linux")]
+pub fn can_hide_main_window() -> bool {
+    !on_wayland() || !desktop_has_taskbar()
+}
+
+/// Linux: whether the desktop has a dock or a taskbar of its own ([`has_taskbar`]). A window
+/// manager on its own (Hyprland, sway, niri, river) has none; Wayland has no request that tells.
+#[cfg(target_os = "linux")]
+pub fn desktop_has_taskbar() -> bool {
+    has_taskbar(&std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default())
+}
+
+/// [`desktop_has_taskbar`] of `desktop` (`XDG_CURRENT_DESKTOP`, a `:`-separated list).
+#[cfg(target_os = "linux")]
+fn has_taskbar(desktop: &str) -> bool {
+    desktop.split(':').any(|d| {
+        [
+            "GNOME",
+            "KDE",
+            "XFCE",
+            "Cinnamon",
+            "X-Cinnamon",
+            "COSMIC",
+            "LXQt",
+            "LXDE",
+            "MATE",
+            "Budgie",
+            "Pantheon",
+            "Unity",
+            "Deepin",
+            "DDE",
+        ]
+        .iter()
+        .any(|known| d.trim().eq_ignore_ascii_case(known))
+    })
+}
+
 /// Linux: MDM's windows are X11's in a Wayland session (XWayland), its default there.
 #[cfg(target_os = "linux")]
 pub fn on_xwayland() -> bool {
@@ -2964,6 +3006,8 @@ pub mod csd {
     struct Requests {
         conn: x11rb::rust_connection::RustConnection,
         root: u32,
+        check: u32,
+        supported: u32,
         show_menu: u32,
         frame_extents: u32,
         move_resize: u32,
@@ -3542,6 +3586,29 @@ pub mod csd {
 
     type Probed = (Option<WindowManager>, bool);
 
+    /// EWMH's check window of the window manager that runs: the root names it and it names itself
+    /// too (a stale one, left by a window manager that ended, doesn't).
+    fn wm_window(conn: &impl Connection, root: u32, check: u32) -> Option<u32> {
+        let window = |of: u32| -> Option<u32> {
+            let r = conn
+                .get_property(false, of, check, AtomEnum::WINDOW, 0, 1)
+                .ok()?
+                .reply()
+                .ok()?;
+            r.value32()?.next()
+        };
+        window(root).filter(|w| window(*w) == Some(*w))
+    }
+
+    /// The window manager's `_NET_SUPPORTED`.
+    fn wm_supported(conn: &impl Connection, root: u32, supported: u32) -> Vec<u32> {
+        conn.get_property(false, root, supported, AtomEnum::ATOM, 0, 4096)
+            .ok()
+            .and_then(|c| c.reply().ok())
+            .and_then(|r| r.value32().map(|v| v.collect()))
+            .unwrap_or_default()
+    }
+
     fn probe() -> Result<Probed, Box<dyn std::error::Error>> {
         let (conn, screen) = x11rb::rust_connection::RustConnection::connect(None)?;
         let root = conn.setup().roots.get(screen).ok_or("no such screen")?.root;
@@ -3563,29 +3630,14 @@ pub mod csd {
             atom("_NET_WM_STATE_MAXIMIZED_VERT")?,
             atom("_NET_WM_STATE_MAXIMIZED_HORZ")?,
         );
-        let window = |of: u32| -> Option<u32> {
-            let r = conn
-                .get_property(false, of, check, AtomEnum::WINDOW, 0, 1)
-                .ok()?
-                .reply()
-                .ok()?;
-            r.value32()?.next()
-        };
-        // EWMH: a window manager runs when the root's check window names itself too (a
-        // stale one, left by a window manager that ended, doesn't).
-        let wm = window(root).filter(|w| window(*w) == Some(*w)).map(|w| {
+        let wm = wm_window(&conn, root, check).map(|w| {
             let name = conn
                 .get_property(false, w, name, utf8, 0, 256)
                 .ok()
                 .and_then(|c| c.reply().ok())
                 .map(|r| String::from_utf8_lossy(&r.value).into_owned())
                 .unwrap_or_default();
-            let list: Vec<u32> = conn
-                .get_property(false, root, supported, AtomEnum::ATOM, 0, 4096)
-                .ok()
-                .and_then(|c| c.reply().ok())
-                .and_then(|r| r.value32().map(|v| v.collect()))
-                .unwrap_or_default();
+            let list = wm_supported(&conn, root, supported);
             WindowManager {
                 name,
                 window_menu: list.contains(&show_menu),
@@ -3605,6 +3657,8 @@ pub mod csd {
         *CONN.lock().unwrap_or_else(|e| e.into_inner()) = Some(Requests {
             conn,
             root,
+            check,
+            supported,
             show_menu,
             frame_extents,
             move_resize,
@@ -3693,18 +3747,44 @@ pub mod csd {
                 .is_some_and(|w| w.frame_extents)
     }
 
+    /// Whether X11's window manager has a window menu of its own (`_GTK_SHOW_WINDOW_MENU`):
+    /// Mutter, KWin, xfwm4, Muffin and Marco, the desktops' own. i3, sway and Hyprland have none.
+    fn has_window_menu() -> bool {
+        WM.get()
+            .and_then(Option::as_ref)
+            .is_some_and(|w| w.window_menu)
+    }
+
+    /// Whether X11's window manager is none of the desktops' own ([`has_window_menu`]). Looked up
+    /// as a dialog opens until one is found: MDM started with the session can be there first, and
+    /// "none yet" isn't a tiling one (#3615).
+    #[cfg_attr(test, allow(dead_code))]
+    pub fn tiling_window_manager() -> bool {
+        static FOUND: OnceLock<bool> = OnceLock::new();
+        if let Some(tiling) = FOUND.get() {
+            return *tiling;
+        }
+        let guard = CONN.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(r) = guard.as_ref() else {
+            return false;
+        };
+        let list = match wm_window(&r.conn, r.root, r.check) {
+            Some(_) => wm_supported(&r.conn, r.root, r.supported),
+            None => return false,
+        };
+        // Not filled in yet: the window manager is still starting.
+        if list.is_empty() {
+            return false;
+        }
+        *FOUND.get_or_init(|| !list.contains(&r.show_menu))
+    }
+
     /// Opens the window manager's own window menu for the main window at the pointer (X11:
     /// `_GTK_SHOW_WINDOW_MENU`, as GTK's client-side title bars ask for it); false where it has
     /// none (the caller shows MDM's own).
     pub fn show_window_menu() -> bool {
         let window = super::MAIN_X11_WINDOW.load(Ordering::Relaxed);
-        if window == 0
-            || super::on_wayland()
-            || !WM
-                .get()
-                .and_then(Option::as_ref)
-                .is_some_and(|w| w.window_menu)
-        {
+        if window == 0 || super::on_wayland() || !has_window_menu() {
             return false;
         }
         let guard = CONN.lock().unwrap_or_else(|e| e.into_inner());
@@ -7657,6 +7737,26 @@ mod tests {
         }
     }
 
+    /// #3615: the desktops that place every window themselves, and the window managers that tile.
+    #[test]
+    fn desktops_have_a_taskbar_and_tiling_window_managers_none() {
+        for d in [
+            "GNOME",
+            "ubuntu:GNOME",
+            "KDE",
+            "XFCE",
+            "X-Cinnamon",
+            "COSMIC",
+            "LXQt",
+            "Budgie:GNOME",
+        ] {
+            assert!(super::has_taskbar(d), "{d}");
+        }
+        for d in ["", "Hyprland", "sway", "niri", "river", "labwc:wlroots"] {
+            assert!(!super::has_taskbar(d), "{d}");
+        }
+    }
+
     /// The package to install, by the distribution's family (/etc/os-release's ID and ID_LIKE).
     #[test]
     fn the_install_command_fits_the_distribution() {
@@ -10036,6 +10136,80 @@ fn macos_drawn_chrome(id: isize, drawn: bool) -> bool {
         if drawn { "MDM's" } else { "AppKit's" }
     );
     true
+}
+
+/// macOS: each visible window's AppKit state, logged when it first shows and again whenever it
+/// changes: whether it has a title bar (titled), is opaque, its background colour's alpha, and
+/// whether its title bar is transparent (a theme's drawn one, [`macos_drawn_chrome`]). A titled
+/// window that isn't opaque, with AppKit's own bar, lets what is behind show through that bar
+/// on macOS 26 and later, which draw it from the window's background, and clicks there fall
+/// through (#3390). Each frame (lib.rs); tools/lab/macos/verify.sh reads it.
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+pub fn macos_log_windows() {
+    use objc2::msg_send;
+    use objc2::runtime::{AnyObject, Bool};
+    use objc2_foundation::NSString;
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    /// NSWindowStyleMaskTitled.
+    const TITLED: usize = 1;
+    /// What was last logged for each window (by its NSWindow).
+    static LOGGED: Mutex<Option<HashMap<isize, String>>> = Mutex::new(None);
+    let Some(app) = ns_app() else {
+        return;
+    };
+    let mut seen = Vec::new();
+    // SAFETY: on the main thread (`ns_app`); NSApp's window list and NSWindow's documented
+    // getters with their own types (the style mask an NSUInteger, BOOLs, the background an
+    // NSColor or nil whose alpha is a CGFloat, any colour space, the title an NSString).
+    unsafe {
+        let windows: *mut AnyObject = msg_send![app, windows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
+        for i in 0..count {
+            let w: *mut AnyObject = msg_send![windows, objectAtIndex: i];
+            if w.is_null() {
+                continue;
+            }
+            let visible: Bool = msg_send![w, isVisible];
+            if !visible.as_bool() {
+                continue;
+            }
+            let style: usize = msg_send![w, styleMask];
+            let opaque: Bool = msg_send![w, isOpaque];
+            let bar_clear: Bool = msg_send![w, titlebarAppearsTransparent];
+            let colour: *mut AnyObject = msg_send![w, backgroundColor];
+            let alpha: f64 = if colour.is_null() {
+                0.0
+            } else {
+                msg_send![colour, alphaComponent]
+            };
+            let title: *const NSString = msg_send![w, title];
+            let title = title.as_ref().map(|t| t.to_string()).unwrap_or_default();
+            let yes = |b: bool| if b { "yes" } else { "no" };
+            seen.push((
+                w as isize,
+                format!(
+                    "macOS window {title:?}: titled {}, opaque {}, background alpha {alpha:.2}, \
+                     title bar transparent {}",
+                    yes(style & TITLED != 0),
+                    yes(opaque.as_bool()),
+                    yes(bar_clear.as_bool()),
+                ),
+            ));
+        }
+    }
+    let mut logged = LOGGED.lock().unwrap_or_else(|e| e.into_inner());
+    let logged = logged.get_or_insert_with(HashMap::new);
+    for (id, state) in seen {
+        if logged.get(&id) != Some(&state) {
+            tracing::info!("{state}");
+            logged.insert(id, state);
+        }
+    }
 }
 
 /// What a double-click on a title bar does, as the user set it on macOS (System Settings →

@@ -203,6 +203,9 @@ fn refused_with_cookies(url: &str, message: &str) -> bool {
 pub struct LookedUp {
     pub json: Vec<u8>,
     pub without_cookies: bool,
+    /// It took looking the page up impersonating a browser, as yt-dlp suggested for Cloudflare's
+    /// bot check ([`impersonating`], #3370).
+    pub impersonated: bool,
     pub warnings: Vec<String>,
 }
 
@@ -216,7 +219,9 @@ pub struct LookedUp {
 /// configured browser store also gets one try without cookies (#2254). If the try fails,
 /// the first error is the one told.
 /// A look-up whose secure connection failed for a certificate yt-dlp doesn't trust is made once
-/// more with the system's certificates ([`with_system_certs`], #955).
+/// more with the system's certificates ([`with_system_certs`], #955). One that Cloudflare's bot
+/// check refused, yt-dlp saying to try its generic extractor's impersonation, is made once more
+/// so ([`impersonating`], #3370).
 ///
 /// Each try waits [`QUICK_SOCKET`] on a server first, then yt-dlp's own time ([`quick_first`]).
 pub fn look_up(
@@ -252,8 +257,30 @@ pub fn look_up(
         Ok((json, warnings)) => Ok(LookedUp {
             json,
             without_cookies: false,
+            impersonated: false,
             warnings,
         }),
+        Err(first) if impersonation_suggested(&first.to_string()) && !impersonates(ours) => {
+            match run(&impersonating(ours)) {
+                Ok((json, warnings)) => {
+                    tracing::info!(
+                        "yt-dlp's look-up met Cloudflare's bot check ({first}); impersonating a browser, it worked"
+                    );
+                    Ok(LookedUp {
+                        json,
+                        without_cookies: false,
+                        impersonated: true,
+                        warnings,
+                    })
+                }
+                Err(e) => {
+                    tracing::info!(
+                        "yt-dlp's look-up met Cloudflare's bot check ({first}), and impersonating a browser too ({e})"
+                    );
+                    Err(first)
+                }
+            }
+        }
         Err(first) if retry_without_cookies(&first) => match run(&without_cookies(ours)) {
             Ok((json, warnings)) => {
                 tracing::info!(
@@ -262,6 +289,7 @@ pub fn look_up(
                 Ok(LookedUp {
                     json,
                     without_cookies: true,
+                    impersonated: false,
                     warnings,
                 })
             }
@@ -274,6 +302,25 @@ pub fn look_up(
         },
         Err(e) => Err(e),
     }
+}
+
+/// yt-dlp's words when Cloudflare's bot check refused its generic extractor's look-up, which
+/// end in what to try: `--extractor-args "generic:impersonate"` (#3370).
+pub fn impersonation_suggested(error: &str) -> bool {
+    error.contains("generic:impersonate")
+}
+
+/// Whether `args` already have yt-dlp's generic extractor impersonate a browser.
+fn impersonates(args: &[String]) -> bool {
+    args.iter().any(|a| a == "generic:impersonate")
+}
+
+/// `args` with yt-dlp's generic extractor impersonating a browser (its TLS and HTTP/2, through
+/// curl_cffi, which yt-dlp's own builds carry), as its error suggests (#3370).
+pub fn impersonating(args: &[String]) -> Vec<String> {
+    let mut args = args.to_vec();
+    args.extend(["--extractor-args", "generic:impersonate"].map(String::from));
+    args
 }
 
 /// yt-dlp's error says the page came cut short or the connection dropped while it read it
@@ -459,6 +506,11 @@ pub fn cookie_trouble(line: &str) -> bool {
 static PROXY: std::sync::RwLock<mdm_engine::Proxy> =
     std::sync::RwLock::new(mdm_engine::Proxy::None);
 
+/// The proxy setting the helpers' runs (and the checks made for them) follow.
+pub(crate) fn proxy() -> mdm_engine::Proxy {
+    PROXY.read().unwrap().clone()
+}
+
 /// The proxy every helper run goes through (the app's setting).
 pub fn set_proxy(proxy: mdm_engine::Proxy) {
     if *PROXY.read().unwrap() != proxy {
@@ -476,23 +528,31 @@ pub(crate) fn helper_net() -> mdm_engine::Options {
     }
 }
 
-/// The site rules that set a proxy (#1960, Options → Connection → Site rules): a helper's run for
-/// a page they name goes through the rule's proxy (or straight to the site) instead of
-/// [`PROXY`], as that page's downloads do.
-static SITE_PROXIES: std::sync::RwLock<Vec<mdm_ipc::siterules::SiteRule>> =
+/// Held by the tests that set the settings' proxy or the site rules, or build commands assuming
+/// there are none: each is one setting for the whole program, and the tests run at the same
+/// time.
+#[cfg(test)]
+pub(crate) static GLOBAL_PROXY: Mutex<()> = Mutex::new(());
+
+/// The site rules (#1778, Options → Connection → Site rules), as the helpers and the pieces of a
+/// video have them: a helper's run for a page they name goes through the rule's proxy (#1960,
+/// or straight to the site) instead of [`PROXY`], as that page's downloads do, and a stream's
+/// pieces and playlist on a host they name are asked with the rule's headers (#3285).
+static SITE_RULES: std::sync::RwLock<Vec<mdm_ipc::siterules::SiteRule>> =
     std::sync::RwLock::new(Vec::new());
 
-/// Keep the helpers on the site rules' proxies (cheap when they didn't change). The command
-/// line gives none when its own `--proxy` was given: that one for everything then.
+/// Keep the helpers and the pieces on the site rules (cheap when they didn't change). The
+/// command line gives them without their proxies when its own `--proxy` was given: that one for
+/// everything then.
 pub fn set_site_rules(rules: &[mdm_ipc::siterules::SiteRule]) {
-    let wanted: Vec<_> = rules
-        .iter()
-        .filter(|r| r.proxy.is_some())
-        .cloned()
-        .collect();
-    if *SITE_PROXIES.read().unwrap() != wanted {
-        *SITE_PROXIES.write().unwrap() = wanted;
+    if SITE_RULES.read().unwrap().as_slice() != rules {
+        *SITE_RULES.write().unwrap() = rules.to_vec();
     }
+}
+
+/// What the site rules give a request to `url`, as the helpers have them ([`set_site_rules`]).
+pub fn site_settings(url: &url::Url) -> mdm_ipc::siterules::Applied {
+    mdm_ipc::siterules::for_url(&SITE_RULES.read().unwrap(), &[], url)
 }
 
 /// A site rule's proxy for the engine (#1960): straight to the server, or through its proxy for
@@ -513,11 +573,7 @@ pub fn rule_proxy(proxy: &mdm_ipc::siterules::SiteProxy) -> mdm_engine::Proxy {
 /// The proxy the site rules give `url` (the first that names it and sets one), as the helpers
 /// have them ([`set_site_rules`]); None: Options'.
 pub fn site_proxy(url: &url::Url) -> Option<mdm_engine::Proxy> {
-    let rules = SITE_PROXIES.read().unwrap();
-    mdm_ipc::siterules::for_url(&rules, &[], url)
-        .proxy
-        .as_ref()
-        .map(rule_proxy)
+    site_settings(url).proxy.as_ref().map(rule_proxy)
 }
 
 /// How the proxy for a helper's run is given to it. A login is never put on the command line,
@@ -1148,6 +1204,9 @@ fn cookie_file_in(dir: &Path, text: &str) -> std::io::Result<CookieFile> {
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
+    // The name holds this process's id, which no other running process has: a file already
+    // there is a killed process's of the same (reused) id, and would fail `create_new`.
+    let _ = std::fs::remove_file(&path);
     let mut open = std::fs::OpenOptions::new();
     open.write(true).create_new(true);
     // The temporary folder is the user's own on Windows; elsewhere it may be shared.
@@ -1680,6 +1739,29 @@ static RUNNING: Mutex<Running> = Mutex::new(Running {
     groups: Vec::new(),
 });
 
+/// How this system starts a helper so that nothing it can't do stops at a dialog, installed by
+/// the app (Windows: SetErrorMode, in its win32.rs). Runs the start it is given, once.
+static QUIET_START: std::sync::OnceLock<fn(&mut dyn FnMut())> = std::sync::OnceLock::new();
+
+/// Install how helpers are started without the system's error dialogs. Windows shows one for a
+/// program whose library is missing ("avutil-61.dll was not found") and holds the program until
+/// someone answers it: yt-dlp waited for its ffmpeg, MDM for yt-dlp, and the download stood still
+/// instead of failing. What a helper starts itself follows it. Linux and macOS have no such
+/// dialog: a program that can't start ends at once.
+pub fn set_quiet_start(f: fn(&mut dyn FnMut())) {
+    let _ = QUIET_START.set(f);
+}
+
+/// Start `cmd`, without the system's error dialogs for it ([`set_quiet_start`]).
+fn start_quietly(cmd: &mut Command) -> std::io::Result<Child> {
+    let Some(quietly) = QUIET_START.get() else {
+        return cmd.spawn();
+    };
+    let mut child = None;
+    quietly(&mut || child = Some(cmd.spawn()));
+    child.unwrap_or_else(|| Err(std::io::Error::other("the program wasn't started")))
+}
+
 /// MDM ends (an Exit, the session's end, a command line's Ctrl+C or SIGTERM): every helper that
 /// runs ends with all it started, and none starts after. Windows' job objects end them with MDM
 /// in any case; on Linux and macOS each helper's process group is killed here, as nothing ends it
@@ -1766,6 +1848,23 @@ impl Spawned {
     /// The tool's `WARNING:` lines so far, oldest first, without the word.
     pub fn warnings(&self) -> Vec<String> {
         self.warnings.lock().unwrap().clone()
+    }
+
+    /// Once it has ended: its last `WARNING:` line, without the word (its last lines waited for,
+    /// as [`Self::failure`] does). From the tail first: [`Self::warnings`] keeps only the first
+    /// [`WARNINGS_KEPT`], and the last one says how a run ended ("Giving up after 3 retries").
+    pub fn last_warning(&self) -> Option<String> {
+        self.settle();
+        let from_tail = self
+            .tail
+            .lock()
+            .unwrap()
+            .iter()
+            .rev()
+            .find_map(|l| l.strip_prefix("WARNING:").map(|w| w.trim().to_owned()));
+        from_tail
+            .or_else(|| self.warnings.lock().unwrap().last().cloned())
+            .filter(|w| !w.is_empty())
     }
 
     /// Once it has ended: wait for its last stderr lines (the reader is another thread, and on
@@ -1882,6 +1981,108 @@ pub fn runtime_missing_failure(message: &str) -> bool {
         .contains(&NO_JS_RUNTIME.to_ascii_lowercase())
 }
 
+/// Why a program asked its version didn't answer well ([`starts`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NoStart {
+    /// In words: the system's reason it can't be started, or how it ended.
+    pub why: String,
+    /// The program's own files are at fault as far as can be told (one missing, damaged or
+    /// blocked), so a fresh copy may mend it. False for what the computer is short of just then
+    /// (time, memory), a program held for a moment ([`NoStart::busy`]), or MDM closing.
+    pub broken: bool,
+    /// Another program holds its file for a moment (Linux: "Text file busy").
+    pub busy: bool,
+}
+
+impl std::fmt::Display for NoStart {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.why)
+    }
+}
+
+/// Whether the program `exe` starts and ends well asked `arg` (its version) within `wait`, run as
+/// a helper is ([`spawn`]); else why not. #3540: on Windows a program a library of which is missing
+/// or blocked ends at once with a status code (0xC0000135), and yt-dlp, finding its ffmpeg so,
+/// joins nothing.
+pub fn starts(exe: &Path, arg: &str, wait: Duration) -> Result<(), NoStart> {
+    let passing = |why: String| NoStart {
+        why,
+        broken: false,
+        busy: false,
+    };
+    // An emptied program: macOS hands a file it can't run to the shell, for which an empty one is
+    // a script that ends well.
+    if std::fs::metadata(exe).is_ok_and(|m| m.is_file() && m.len() == 0) {
+        return Err(NoStart {
+            why: "its file is empty".into(),
+            broken: true,
+            busy: false,
+        });
+    }
+    let mut cmd = program(exe);
+    cmd.arg(arg);
+    let mut s = match spawn(cmd, "the program") {
+        Ok(s) => s,
+        Err(ProcError::Start(_, e)) => {
+            use std::io::ErrorKind as K;
+            let busy = e.kind() == K::ExecutableFileBusy;
+            return Err(NoStart {
+                // No system error: MDM is closing.
+                broken: e.raw_os_error().is_some()
+                    && !busy
+                    && !matches!(e.kind(), K::OutOfMemory | K::WouldBlock),
+                busy,
+                why: e.to_string(),
+            });
+        }
+        Err(e) => return Err(passing(e.to_string())),
+    };
+    // What it says is read to the end, so a long answer never holds it on a full pipe.
+    if let Some(mut out) = s.child.stdout.take() {
+        std::thread::spawn(move || std::io::copy(&mut out, &mut std::io::sink()));
+    }
+    let until = Instant::now() + wait;
+    let status = loop {
+        match s.child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) => {
+                s.kill();
+                return Err(passing(format!(
+                    "it didn't answer within {} s",
+                    wait.as_secs()
+                )));
+            }
+            Err(e) => return Err(passing(e.to_string())),
+        }
+    };
+    if status.success() {
+        return Ok(());
+    }
+    let why = match status.code() {
+        // Windows' status codes for a program that couldn't run (an NTSTATUS, as Windows ends
+        // it): the ones a program's own libraries cause, named.
+        Some(code) if code < 0 => {
+            let code = code as u32;
+            let what = match code {
+                0xC000_0135 => " (a library it needs is missing)",
+                0xC000_0142 => " (a library it needs couldn't start)",
+                0xC000_007B => " (a library it needs is for another processor)",
+                0xC000_0005 => " (it crashed)",
+                _ => "",
+            };
+            format!("it ended at once with status 0x{code:08X}{what}")
+        }
+        Some(code) => format!("it ended with code {code}"),
+        None => "it was ended by a signal".into(),
+    };
+    Err(NoStart {
+        why,
+        broken: true,
+        busy: false,
+    })
+}
+
 /// Start `cmd` supervised: no window, in the job, stdout piped for the caller, stderr kept as a
 /// tail, with a PATH it can walk ([`with_usable_path`], #508), in a folder it can write that is
 /// also its TEMP ([`crate::workdir`], #834: never MDM's install folder).
@@ -1915,9 +2116,7 @@ pub fn spawn(mut cmd: Command, name: &str) -> Result<Spawned, ProcError> {
             std::io::Error::other("Mister Download Manager is closing"),
         ));
     }
-    let mut child = cmd
-        .spawn()
-        .map_err(|e| ProcError::Start(name.to_owned(), e))?;
+    let mut child = start_quietly(&mut cmd).map_err(|e| ProcError::Start(name.to_owned(), e))?;
     #[cfg(windows)]
     let job = new_job().filter(|job| {
         use std::os::windows::io::AsRawHandle;
@@ -2672,10 +2871,6 @@ mod tests {
         );
     }
 
-    /// Held by the tests that set the settings' proxy, or build commands assuming there is none:
-    /// it is one setting for the whole program, and the tests run at the same time.
-    static GLOBAL_PROXY: Mutex<()> = Mutex::new(());
-
     /// #363, the wiring: the setting reaches a real command line.
     #[test]
     fn yt_dlp_runs_through_the_settings_proxy() {
@@ -3133,6 +3328,24 @@ mod tests {
         // A look-up that had one says nothing of the kind.
         assert!(!missing_js_runtime(&node, false));
         assert!(!missing_js_runtime(&[], false));
+    }
+
+    /// #3540: an emptied program doesn't start, also on macOS, where the shell takes an empty file
+    /// that may be run for a script that ends well.
+    #[test]
+    fn an_emptied_program_does_not_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let exe = dir
+            .path()
+            .join(format!("tool{}", std::env::consts::EXE_SUFFIX));
+        std::fs::write(&exe, b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            std::fs::set_permissions(&exe, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        let no = starts(&exe, "-version", Duration::from_secs(20)).unwrap_err();
+        assert!(no.broken && !no.busy, "{no:?}");
     }
 
     /// #508: a helper's PATH keeps its folders in their order and leaves out those that can't be
@@ -3898,6 +4111,32 @@ foreach ($d in $env:PATH.Split(';')) {
         let gone = dir.path().join("gone.txt");
         let (args, file) = plain.args_with(page, Some(&gone)).unwrap();
         assert!(!args.contains(&"--cookies".to_owned()) && file.is_none());
+    }
+
+    /// A cookie file a killed process left under the same process id (ids are reused) doesn't
+    /// fail the next run's.
+    #[test]
+    fn a_killed_runs_cookie_file_is_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = cookie_file_in(dir.path(), NETSCAPE).unwrap();
+        let name = first.0.file_name().unwrap().to_str().unwrap().to_owned();
+        let (id, n) = name
+            .trim_start_matches(COOKIE_FILE_PREFIX)
+            .trim_end_matches(".txt")
+            .split_once('-')
+            .unwrap();
+        let n: u64 = n.parse().unwrap();
+        // Every name the next runs could take, left behind as if by a killed run.
+        for k in 1..=200 {
+            std::fs::write(
+                dir.path()
+                    .join(format!("{COOKIE_FILE_PREFIX}{id}-{}.txt", n + k)),
+                "left behind",
+            )
+            .unwrap();
+        }
+        let next = cookie_file_in(dir.path(), NETSCAPE).unwrap();
+        assert_eq!(std::fs::read_to_string(&next.0).unwrap(), NETSCAPE);
     }
 
     /// Cookie files left by a run that never cleaned up are removed once old; a newer one, or a

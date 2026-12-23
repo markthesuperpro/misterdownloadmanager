@@ -27,12 +27,14 @@ pub mod gallery;
 pub mod github;
 // Which JavaScript runtime yt-dlp uses for YouTube (#1570).
 pub mod jsruntime;
+mod language;
 pub mod manifest;
 pub mod mesa;
 // Node.js, the JavaScript runtime MDM installs when the computer has none (#1570).
 pub mod node;
 mod openpgp;
-pub mod pages;
+// Moved to mdm-ipc for the MCP server (#3163); `mdm_tools::pages` as before.
+pub use mdm_ipc::pages;
 pub mod part;
 pub mod partserve;
 pub mod pieces;
@@ -41,10 +43,12 @@ pub mod proc;
 pub mod relay;
 pub mod resolve;
 pub mod roots;
+// The site rules' headers as the engine asks for them (#1778).
+pub mod ruleheaders;
 pub mod servers;
 pub mod streams;
 // System helper discovery, on every system (#452): a copy found on the PATH (a package manager's,
-// Homebrew's, pip's or an installer's), used when MDM has none of its own.
+// Homebrew's, pip's or an installer's), used only where MDM has no build of its own (#2731).
 mod system;
 pub mod update;
 pub mod video;
@@ -375,7 +379,7 @@ pub(crate) async fn fetch_verified_sized(
         if !within {
             wrong_size.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        within
+        within && !progress.is_some_and(|p| p.stop.load(std::sync::atomic::Ordering::Relaxed))
     })
     .await;
     let state = mdm_engine::state::state_path(path);
@@ -431,7 +435,8 @@ pub fn sum_for(sums: &str, name: &str) -> Option<[u8; 32]> {
 }
 
 /// The yt-dlp to use: the person's own (`chosen`), else MDM's install in `dir`
-/// (`dir/yt-dlp/current.json`), if any and still there; else the system's.
+/// (`dir/yt-dlp/current.json`), if any and still there; else the system's, only where MDM has
+/// no build of its own for this system and processor (#2731, `system::without_own`).
 pub fn installed(dir: &Path) -> Option<Installed> {
     // Android: the yt-dlp the APK carries, when it carries one (the Google Play edition's,
     // updated only with the app), before any other.
@@ -443,12 +448,11 @@ pub fn installed(dir: &Path) -> Option<Installed> {
         });
     }
     let own = chosen::chosen(dir, chosen::Helper::YtDlp).or_else(|| own_ytdlp(dir));
-    own.or_else(|| system::installed("yt-dlp"))
+    own.or_else(|| system::without_own("yt-dlp", ytdlp_asset().is_some()))
 }
 
 fn own_ytdlp(dir: &Path) -> Option<Installed> {
-    let text = std::fs::read(dir.join("yt-dlp").join("current.json")).ok()?;
-    let i: Installed = serde_json::from_slice(&text).ok()?;
+    let i = autoupdate::record(&dir.join("yt-dlp").join("current.json"))?;
     // macOS: the one-file build earlier versions installed can't run from a downloaded app
     // (`folder`). On Windows it runs, only slower: used until the folder build replaces it.
     if cfg!(target_os = "macos") && folder::one_file_build(&i.exe) {
@@ -660,10 +664,7 @@ pub(crate) fn make_current(root: &Path, now: Installed) -> Result<Installed, Err
 /// keep (the new version's and the previous one's).
 pub(crate) fn switch_current(root: &Path, now: &Installed) -> Result<Vec<String>, Error> {
     let now = now.clone();
-    let previous = std::fs::read(root.join("current.json"))
-        .ok()
-        .and_then(|t| serde_json::from_slice::<Installed>(&t).ok())
-        .filter(|p| *p != now);
+    let previous = autoupdate::record(&root.join("current.json")).filter(|p| *p != now);
     let json = serde_json::to_vec_pretty(&now).map_err(std::io::Error::other)?;
     craft_atomic::atomic_write(&root.join("current.json"), &json)?;
     match &previous {
@@ -686,9 +687,7 @@ pub(crate) fn switch_current(root: &Path, now: &Installed) -> Result<Vec<String>
             .map(|c| c.as_os_str().to_string_lossy().into_owned())
             .unwrap_or_else(|| i.version.clone())
     };
-    let named = std::fs::read(root.join("previous.json"))
-        .ok()
-        .and_then(|t| serde_json::from_slice::<Installed>(&t).ok());
+    let named = autoupdate::record(&root.join("previous.json"));
     Ok([Some(&now), previous.as_ref().or(named.as_ref())]
         .into_iter()
         .flatten()

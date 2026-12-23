@@ -93,6 +93,28 @@ pub struct Extracts {
     to_vault: Vec<String>,
 }
 
+/// Archives extracted and then removed this session (to the Recycle Bin, or in place), with the
+/// folder their files went to: Open on such an archive opens that folder (#3391).
+static GONE_TO: Mutex<Vec<(PathBuf, PathBuf)>> = Mutex::new(Vec::new());
+
+pub(crate) fn remember_gone(files: &[PathBuf], folder: &Path) {
+    let mut gone = GONE_TO.lock().unwrap_or_else(|e| e.into_inner());
+    for f in files {
+        gone.push((f.clone(), folder.to_path_buf()));
+    }
+}
+
+/// Where the files of `archive` went, when it was extracted and then removed this session.
+pub fn extracted_to(archive: &Path) -> Option<PathBuf> {
+    GONE_TO
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .rev()
+        .find(|(a, _)| a == archive)
+        .map(|(_, folder)| folder.clone())
+}
+
 /// Is this file name an archive's (or one volume of one)? By name only: the first bytes decide
 /// once it is extracted.
 pub fn archive_name(name: &str) -> bool {
@@ -147,14 +169,29 @@ impl Extracts {
             None => settings.extract_auto,
         };
         // Its test found it damaged (#1661): left as it is (Extract still tries it).
+        // A download that just finished is a new file, even at a path extracted before this
+        // session (the same name again, the first archive deleted after extracting, #3389).
         if wanted && !item.damaged {
-            self.offer(item, items, settings, false);
+            self.enqueue(item, items, settings, false, true);
         }
     }
 
     /// Right-click → Extract (or a download finishing): queue `item`'s archive. Extract
     /// (`by_hand`) tries again an archive already extracted.
     pub fn offer(&mut self, item: &Item, items: &[Item], settings: &Settings, by_hand: bool) {
+        self.enqueue(item, items, settings, by_hand, by_hand);
+    }
+
+    /// [`offer`](Self::offer): `again`, an archive already extracted is queued again (unless it
+    /// is waiting already).
+    fn enqueue(
+        &mut self,
+        item: &Item,
+        items: &[Item],
+        settings: &Settings,
+        by_hand: bool,
+        again: bool,
+    ) {
         if item.status != Status::Complete
             || item.torrent.is_some()
             || item.video.is_some()
@@ -177,7 +214,7 @@ impl Extracts {
                 .running
                 .as_ref()
                 .is_some_and(|r| r.job.archive == archive);
-        if by_hand && !waiting {
+        if again && !waiting {
             self.seen.remove(&archive);
         }
         if !self.seen.insert(archive.clone()) {
@@ -407,6 +444,9 @@ impl Extracts {
                     &[("folder", &crate::i18n::ltr(&left.display().to_string()))],
                 ),
             );
+        }
+        if trashed == Some(true) || report.in_place {
+            remember_gone(&job.files, &report.folder);
         }
         if let Some(gone) = trashed {
             let text = match (gone, cfg!(windows)) {
@@ -1298,6 +1338,33 @@ mod tests {
         let manual = q.queue.pop_front().unwrap();
         q.finish(manual, Err(Error::NoTool), None, &mut items);
         assert!(q.needs_7zip.unwrap().dont_show.is_none());
+    }
+
+    /// #3391: an archive extracted and removed opens as the folder its files went to.
+    #[test]
+    fn an_archive_removed_after_extracting_opens_its_folder() {
+        let archive = PathBuf::from("dl").join("gone-3391.zip");
+        assert_eq!(extracted_to(&archive), None);
+        remember_gone(std::slice::from_ref(&archive), Path::new("dl/gone-3391"));
+        assert_eq!(extracted_to(&archive), Some(PathBuf::from("dl/gone-3391")));
+    }
+
+    /// #3389: an archive downloaded again to the path of one extracted (and deleted) before is
+    /// extracted too, not skipped as done; once, while it waits.
+    #[test]
+    fn the_same_name_downloaded_again_is_extracted_again() {
+        let s = Settings {
+            extract_auto: true,
+            ..Default::default()
+        };
+        let items = vec![item(1, "archive.zip", Status::Complete, None)];
+        let mut q = Extracts::default();
+        q.finished(1, &items, &s);
+        q.finished(1, &items, &s);
+        assert_eq!(q.queue.len(), 1, "queued once while it waits");
+        q.queue.pop_front();
+        q.finished(1, &items, &s);
+        assert_eq!(q.queue.len(), 1, "the new download is extracted");
     }
 
     #[test]

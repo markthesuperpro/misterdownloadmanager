@@ -29,40 +29,15 @@ PKG=com.misterdownloadmanager.android.debug
 ACTIVITY=com.misterdownloadmanager.android.MainActivity
 TEST=com.misterdownloadmanager.android.TEST_DOWNLOAD
 LAB=http://10.0.2.2:8090
-# Bound ordinary adb calls and provide emulator diagnostics on a hang.
+# Every adb call bounded, `wait_for`, MDM's transfer job.
 . "$(dirname "$0")/../android/device.sh"
+. "$(dirname "$0")/../android/update-steps.sh"
+trap update_server_stop EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # `$1` as one argument of a command `adb shell` hands the device's shell: in single quotes.
 device_arg() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
-
-# Bound individual adb calls so a stalled emulator operation cannot consume the job's
-# entire 40-minute budget. This is GNU coreutils timeout on the GitHub Actions host.
-adb_with_timeout() {
-  local seconds=$1
-  shift
-  if timeout --foreground --signal=TERM --kill-after=5s "${seconds}s" "$ADB_BIN" "$@"; then
-    return 0
-  else
-    local status=$?
-    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then
-      echo "FAIL: adb $* did not finish in ${seconds}s" >&2
-      device_state "adb $*"
-    fi
-    return "$status"
-  fi
-}
-
-talkback_mark() {
-  printf 'TalkBack: %s\n' "$*" | tee -a "$OUT/talkback-progress.log"
-}
-
-fresh_mark() {
-  if [ "${TALKBACK_STAGE:-0}" = 1 ]; then
-    talkback_mark "fresh app setup: $*"
-  fi
-}
 
 # The test extra: an address downloaded at once, or `show:<window>`.
 send() { adb shell am start -n "$PKG/$ACTIVITY" --es "$TEST" "$(device_arg "$1")" > /dev/null; }
@@ -84,10 +59,12 @@ share() {
   sleep 4
 }
 
-# Whether every activity belonging to the app has reported that its screen stopped.
+# Whether no screen of the app is still to stop: each of its activities (a `* Hist` record of the
+# full dump, which ends at the next `* ` line) has told the system it stopped (`mAppStopped=true`),
+# or it has none.
 screens_stopped() {
   local dump
-  dump=$(adb_with_timeout 15 shell dumpsys activity -a activities) || return 1
+  dump=$(adb shell dumpsys activity -a activities)
   awk -v pkg="$PKG" '
     /^ *\* / { mine = /\* Hist / && index($0, " u0 " pkg "/") > 0; if (mine) { n++; stopped[n] = 0 } next }
     mine && /mAppStopped=true/ { stopped[n] = 1 }
@@ -96,37 +73,39 @@ screens_stopped() {
 
 # The app with its data cleared, in language `$1` (the first start's setup already answered),
 # started on an empty list.
+#
+# The home screen first, and the app's screen stopped, before the app is stopped and cleared
+# (#2547). Stopped while its screen was still showing, the app's task is removed with a kill of
+# the package's processes put off for a second, until the screen has had its chance to stop
+# (Android's ActivityTaskSupervisor: KILL_TASK_PROCESSES_TIMEOUT_MS). The start below came within
+# that second, and the kill took its process as it was being made ("Destroy timeout of
+# remove-task, attempt to kill Task", then "start not valid, killing pid"): nothing started it
+# again, and `am start -W` waited for a screen without a process until the step's 40 minutes ran
+# out (CI runs 47294681273, 47401825662, 47420436793, 47443504739; never after the first
+# language's teardown, which follows a fresh install and has no screen to remove). With the
+# screen stopped first, that kill comes at once, during the teardown.
 fresh_in() {
   local lang=$1
-  fresh_mark "returning to the home screen so the app's activity can stop"
-  adb_with_timeout 30 shell am start -W -a android.intent.action.MAIN \
-    -c android.intent.category.HOME > /dev/null
+  adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.HOME > /dev/null
   if ! wait_for 30 screens_stopped; then
-    adb_with_timeout 15 shell dumpsys activity -a activities \
-      > "$OUT/$lang-activities-at-teardown.txt" 2>&1 || true
-    fail "MDM's screen did not stop within 30 s after the home screen appeared ($lang; see $lang-activities-at-teardown.txt)"
+    adb shell dumpsys activity -a activities > "$OUT/$lang-activities-at-teardown.txt" 2>&1 || true
+    fail "MDM's screen didn't stop 30 s after the home screen came ($lang; see $lang-activities-at-teardown.txt)"
   fi
-  fresh_mark "force-stopping the app"
-  adb_with_timeout 20 shell am force-stop "$PKG" || true
-  fresh_mark "clearing app data"
-  adb_with_timeout 30 shell pm clear "$PKG" > /dev/null
+  adb shell am force-stop "$PKG" || true
+  adb shell pm clear "$PKG" > /dev/null
   # The last language's files, so these keep their names (and the emulator its room).
-  fresh_mark "clearing the previous download folder"
-  adb_with_timeout 20 shell rm -rf /sdcard/Download/MisterDownloadManager
-  adb_with_timeout 20 shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
-  printf '{"next_id":1,"items":[],"settings":{"language":"%s","language_asked":true,"helpers_asked":true,"extension_never_ask":true,"show_progress":false,"cnl_on":true}}' "$lang" > "$OUT/.seed.json"
-  fresh_mark "pushing seeded app state"
-  adb_with_timeout 30 push "$OUT/.seed.json" /data/local/tmp/mdm-seed.json > /dev/null
-  fresh_mark "installing seeded app state"
-  adb_with_timeout 20 shell chmod 644 /data/local/tmp/mdm-seed.json
-  adb_with_timeout 20 shell run-as "$PKG" mkdir -p files/mdm
-  adb_with_timeout 20 shell run-as "$PKG" cp /data/local/tmp/mdm-seed.json files/mdm/downloads.json
+  adb shell rm -rf /sdcard/Download/MisterDownloadManager
+  adb shell pm grant "$PKG" android.permission.POST_NOTIFICATIONS || true
+  printf '{"next_id":1,"items":[],"settings":{"language":"%s","language_asked":true,"helpers_asked":true,"extension_never_ask":true,"show_progress":false,"cnl_on":true,"update_check":%s}}' "$lang" "${2:-false}" > "$OUT/.seed.json"
+  adb push "$OUT/.seed.json" /data/local/tmp/mdm-seed.json > /dev/null
+  adb shell chmod 644 /data/local/tmp/mdm-seed.json
+  adb shell run-as "$PKG" mkdir -p files/mdm
+  adb shell run-as "$PKG" cp /data/local/tmp/mdm-seed.json files/mdm/downloads.json
   rm -f "$OUT/.seed.json"
-  fresh_mark "starting the app and waiting for its first frame"
-  adb_with_timeout 45 shell am start -W -n "$PKG/$ACTIVITY" > /dev/null
+  adb shell am start -W -n "$PKG/$ACTIVITY" > /dev/null
   sleep 12
-  fresh_mark "app startup complete"
 }
+
 # The app fresh in language `$1`, and six downloads from the lab server: three finished, one
 # paused, two running.
 start_in() {
@@ -146,6 +125,7 @@ start_in() {
 # Every screen in the mode the phone is in now, named `<lang>-<mode>-<screen>`.
 screens() {
   local tag=$1
+  # Home, the dashboard, with the downloads start_in added already counted.
   show phone-tab:home 3
   shot "$tag-home"
   show phone-tab:downloads 4
@@ -186,19 +166,7 @@ handed() {
 # grabber, the question about the site whose page sent links, and Link grabber with them. The page
 # is opened once: a site brings MDM in front once a minute.
 click_n_load() {
-  local lang=$1 mode m clicknload_status
-
-  # This screenshot flow belongs to the upstream Click'n'Load browser feature. The sync-preparation
-  # PR itself is tested against fork main, whose labserver deliberately doesn't have this page yet.
-  # The upstream integration PR will bring the page and Android implementation together; run the
-  # browser interaction test there instead of mistaking an absent fixture for a browser failure.
-  clicknload_status="$(curl --silent --output /dev/null --write-out '%{http_code}' \
-    --max-time 5 http://127.0.0.1:8090/clicknload || true)"
-  if [ "$clicknload_status" != 200 ]; then
-    echo "::warning::Click'n'Load browser screenshots skipped: labserver /clicknload returned HTTP $clicknload_status ($lang)."
-    return 0
-  fi
-
+  local lang=$1 mode m
   for mode in yes no; do
     night "$mode"
     [ "$mode" = yes ] && m=dark || m=light
@@ -206,25 +174,9 @@ click_n_load() {
     shot "$lang-$m-clicknload-settings"
   done
   show phone-tab:downloads 2
-  # Open it as a real web link, through MainActivity's ordinary ACTION_VIEW handler.
-  # This is the same path Android uses when another app opens an HTTP link in MDM.
-  adb shell am start -W -n "$PKG/$ACTIVITY" \
-    -a android.intent.action.VIEW -d "$LAB/clicknload" \
-    > "$OUT/$lang-clicknload-launch.txt" 2>&1 \
-    || fail "could not launch the Click'n'Load test page ($lang; see $lang-clicknload-launch.txt)"
-
-  wait_for 60 view_there "Click'n'Load, fetch" || {
-    adb shell dumpsys activity activities > "$OUT/$lang-clicknload-activities.txt" 2>&1 || true
-    adb shell dumpsys window windows > "$OUT/$lang-clicknload-windows.txt" 2>&1 || true
-    adb logcat -d -s mdm mdm-browser chromium AndroidRuntime ActivityTaskManager \
-      > "$OUT/$lang-clicknload-logcat.txt" 2>&1 || true
-    adb shell uiautomator dump /sdcard/mdm-clicknload.xml \
-      > "$OUT/$lang-clicknload-ui-dump.log" 2>&1 || true
-    adb shell cat /sdcard/mdm-clicknload.xml \
-      > "$OUT/$lang-clicknload-ui.xml" 2>&1 || true
-    adb exec-out screencap -p > "$OUT/$lang-clicknload-failed.png" 2>/dev/null || true
-    fail "the browser did not render the Click'n'Load test page ($lang; see $lang-clicknload-*)"
-  }
+  adb shell am start -n "$PKG/$ACTIVITY" --ez com.misterdownloadmanager.android.OPEN_BROWSER true \
+    --es com.misterdownloadmanager.android.BROWSER_URL "$(device_arg "$LAB/clicknload")" > /dev/null
+  wait_for 60 view_there "Click'n'Load, fetch" || fail "the browser didn't show the page with Click'n'Load buttons ($lang)"
   tap_view "Click'n'Load"
   sleep 5
   shot "$lang-light-clicknload-asks"
@@ -306,182 +258,143 @@ done
 # read as one unlabelled view. On an empty list nothing moves, so the tree settles for
 # uiautomator. Skipped (said so) where the image has no TalkBack.
 TALKBACK=com.google.android.marvin.talkback
-talkback_disable() {
-  adb_with_timeout 15 shell settings delete secure enabled_accessibility_services > /dev/null 2>&1 || true
-  adb_with_timeout 15 shell settings put secure accessibility_enabled 0 > /dev/null 2>&1 || true
-}
-
-talkback_fail() {
-  local reason=$1 status=${2:-1}
-  talkback_mark "FAILED: $reason (exit status $status)"
-  # Capture diagnostics before disabling the service; keep every command bounded too.
-  adb_with_timeout 15 logcat -b all -d > "$OUT/talkback-failed-logcat.txt" 2>&1 || true
-  adb_with_timeout 15 shell dumpsys accessibility > "$OUT/talkback-failed-accessibility.txt" 2>&1 || true
-  adb_with_timeout 15 shell dumpsys activity activities > "$OUT/talkback-failed-activities.txt" 2>&1 || true
-  adb_with_timeout 15 exec-out screencap -p > "$OUT/talkback-failed-screen.png" 2>/dev/null || true
-  talkback_disable
-  echo "::error::TalkBack accessibility check failed: $reason (exit status $status)" >&2
-  exit 1
-}
-
-talkback_open() {
-  local screen=$1 status
-  talkback_mark "opening the $screen screen"
-  if adb_with_timeout 20 shell am start -n "$PKG/$ACTIVITY" --es "$TEST" \
-      "$(device_arg "show:phone-tab:$screen")" > /dev/null; then
-    sleep 4
-  else
-    status=$?
-    talkback_fail "could not open the $screen screen" "$status"
-  fi
-}
-
-talkback_dump() {
-  local screen=$1 status
-  talkback_mark "dumping the $screen accessibility tree (45-second limit)"
-  if adb_with_timeout 45 shell uiautomator dump /sdcard/mdm-a11y.xml \
-      > "$OUT/talkback-$screen-dump.log" 2>&1; then
-    :
-  else
-    status=$?
-    talkback_fail "UIAutomator dump timed out or failed for $screen" "$status"
-  fi
-
-  if adb_with_timeout 15 shell cat /sdcard/mdm-a11y.xml > "$OUT/talkback-$screen.xml"; then
-    :
-  else
-    status=$?
-    talkback_fail "could not retrieve the $screen accessibility tree" "$status"
-  fi
-  [ -s "$OUT/talkback-$screen.xml" ] \
-    || talkback_fail "the $screen accessibility tree was empty" 1
-  if adb_with_timeout 15 shell rm /sdcard/mdm-a11y.xml; then
-    :
-  else
-    status=$?
-    talkback_fail "could not remove the temporary $screen accessibility tree" "$status"
-  fi
-}
-
 talkback() {
-  talkback_mark "checking whether this emulator image includes TalkBack"
-  if adb_with_timeout 15 shell pm list packages "$TALKBACK" \
-      > "$OUT/talkback-packages.txt" 2>&1; then
-    :
-  else
-    local status=$?
-    talkback_fail "could not query installed packages" "$status"
-  fi
-  if ! grep -qF "package:$TALKBACK" "$OUT/talkback-packages.txt"; then
-    talkback_mark "TalkBack is not installed; accessibility check skipped"
+  if ! adb shell pm list packages "$TALKBACK" | grep -q "package:$TALKBACK\$"; then
     echo "::warning::this emulator image has no TalkBack: the screen reader check was skipped"
     return 0
   fi
-
-  : > "$OUT/talkback-progress.log"
-  TALKBACK_STAGE=1
-  talkback_mark "resetting the app to a fresh English install"
-  # Inherit the error trap into fresh_in so a timed-out setup command also saves logcat/state.
-  set -E
-  trap 'status=$?; trap - ERR; talkback_fail "fresh app setup failed at line $LINENO" "$status"' ERR
   fresh_in en
-  trap - ERR
-  set +E
-  talkback_mark "fresh app setup completed"
-
   # TalkBack's own first-start question (its notifications) answered, so it covers nothing.
-  talkback_mark "granting TalkBack notification permission"
-  adb_with_timeout 20 shell pm grant "$TALKBACK" android.permission.POST_NOTIFICATIONS || true
-  talkback_mark "enabling the TalkBack accessibility service"
-  if adb_with_timeout 20 shell settings put secure enabled_accessibility_services \
-      "$TALKBACK/$TALKBACK.TalkBackService"; then
-    :
-  else
-    local status=$?
-    talkback_fail "could not enable the TalkBack service" "$status"
-  fi
-  if adb_with_timeout 20 shell settings put secure accessibility_enabled 1; then
-    :
-  else
-    local status=$?
-    talkback_fail "could not enable Android accessibility" "$status"
-  fi
-  talkback_mark "accessibility enabled; allowing the service to initialize"
+  adb shell pm grant "$TALKBACK" android.permission.POST_NOTIFICATIONS || true
+  adb shell settings put secure enabled_accessibility_services "$TALKBACK/$TALKBACK.TalkBackService"
+  adb shell settings put secure accessibility_enabled 1
   sleep 8
-
-  local missing="" pid now name status
-  if adb_with_timeout 15 shell pidof "$PKG" > "$OUT/talkback-app-pid.txt"; then
-    pid=$(tr -d '\r\n' < "$OUT/talkback-app-pid.txt")
-  else
-    status=$?
-    talkback_fail "could not read the app process ID" "$status"
-  fi
-  [ -n "$pid" ] || talkback_fail "the app process is not running after TalkBack initialization" 1
-
+  local missing="" pid
+  pid=$(adb shell pidof "$PKG" | tr -d '
+')
   # Settings is read after the app has been behind the home screen and back: its window is made
   # again then, with a new AccessKit adapter (which once crashed the app, and could have left it
   # unreadable).
   for screen in downloads settings; do
     if [ "$screen" = settings ]; then
-      talkback_mark "sending the app to the home screen"
-      if adb_with_timeout 20 shell input keyevent KEYCODE_HOME; then
-        :
-      else
-        status=$?
-        talkback_fail "could not send the app to the home screen" "$status"
-      fi
+      adb shell input keyevent KEYCODE_HOME
       sleep 3
-      talkback_mark "bringing the app back from the home screen"
-      if adb_with_timeout 30 shell am start -n "$PKG/$ACTIVITY" > /dev/null; then
-        :
-      else
-        status=$?
-        talkback_fail "could not relaunch the app from the home screen" "$status"
-      fi
+      adb shell am start -n "$PKG/$ACTIVITY" > /dev/null
       sleep 4
-      if adb_with_timeout 15 shell pidof "$PKG" > "$OUT/talkback-app-pid-after-home.txt"; then
-        now=$(tr -d '\r\n' < "$OUT/talkback-app-pid-after-home.txt")
-      else
-        status=$?
-        talkback_fail "could not read the app process ID after relaunch" "$status"
-      fi
-      [ "$now" = "$pid" ] || missing="$missing (the app ended or restarted when it came back from the home screen)"
+      [ "$(adb shell pidof "$PKG" | tr -d '
+')" = "$pid" ] || missing="$missing (the app ended when it came back from the home screen)"
     fi
-
-    talkback_open "$screen"
-    talkback_dump "$screen"
-    talkback_mark "capturing the $screen screenshot"
-    adb_with_timeout 15 shell am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS \
-      > /dev/null 2>&1 || true
-    sleep 1
-    if adb_with_timeout 20 exec-out screencap -p > "$OUT/talkback-$screen.png"; then
-      :
-    else
-      status=$?
-      talkback_fail "could not capture the $screen screenshot" "$status"
-    fi
-    echo "shot talkback-$screen"
-    # Assert all five bottom-navigation destinations and the Add link button exposed to TalkBack.
+    show "phone-tab:$screen" 4
+    adb shell uiautomator dump /sdcard/mdm-a11y.xml > /dev/null
+    adb shell cat /sdcard/mdm-a11y.xml > "$OUT/talkback-$screen.xml"
+    adb shell rm /sdcard/mdm-a11y.xml
+    shot "talkback-$screen"
     for name in Home Downloads Browser Queues Settings "Add link"; do
       [ "$screen" = settings ] && [ "$name" = "Add link" ] && continue
-      grep -qE "(text|content-desc)=\"${name}\"" "$OUT/talkback-$screen.xml" \
-        || missing="$missing $screen:'$name'"
+      grep -qE "(text|content-desc)=\"$name\"" "$OUT/talkback-$screen.xml" || missing="$missing $screen:'$name'"
     done
   done
-
-  talkback_mark "disabling TalkBack after the accessibility checks"
-  talkback_disable
-  TALKBACK_STAGE=0
+  adb shell settings delete secure enabled_accessibility_services > /dev/null
+  adb shell settings put secure accessibility_enabled 0
   if [ -n "$missing" ]; then
-    talkback_mark "accessibility labels missing:$missing"
     echo "TalkBack can't read the app: no node named$missing (see talkback-*.xml)" >&2
     exit 1
   fi
-  talkback_mark "Downloads and Settings accessibility trees passed"
   echo "TalkBack reads the Downloads and Settings screens"
 }
 # In the emulator that takes English (it reads the app in English).
 case " $LANGS " in *" en "*) talkback ;; esac
+
+# The full edition's own update (update-steps.sh), each step in light and dark: the notice over the
+# downloads, the version offered, the consent, the question on mobile data, the download,
+# Android's permission page and coming back without it, downloads that run, Android's own
+# question, its no, and a build another key signed. The buttons are pressed by name (their places
+# change with the language).
+both() {
+  local mode m
+  for mode in no yes; do
+    night "$mode"
+    [ "$mode" = yes ] && m=dark || m=light
+    shot "$1-$m-update-$2"
+  done
+  night no
+}
+update_pictures() {
+  local lang=$1
+  adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES default
+  adb shell svc wifi disable
+  fresh_in "$lang" true
+  send "$LAB/gen/3M/annual-report-2026.pdf"
+  sleep 5
+  update_say "update-feed:$UPDATE_SITE/newer/latest.json"
+  sleep 2
+  update_say update-auto
+  sleep 4
+  show phone-tab:downloads 3
+  both "$lang" notice
+  update_open newer
+  both "$lang" offered
+  update_say update-main
+  stage_wait Consent
+  both "$lang" consent
+  update_say update-main
+  stage_wait 'Metered*'
+  both "$lang" metered
+  update_say update-main
+  stage_wait Downloading
+  both "$lang" downloading
+  stage_wait Permission 180
+  both "$lang" permission
+  update_say update-main
+  wait_for 30 settings_in_front || fail "Android's page for installing unknown apps didn't open ($lang)"
+  sleep 2
+  shot "$lang-light-update-android-permission"
+  adb shell input keyevent KEYCODE_BACK
+  stage_wait NotAllowed 30
+  both "$lang" not-allowed
+  send "$LAB/gen/1G/ubuntu-26.04-desktop-amd64.iso?rate=128K"
+  sleep 4
+  adb shell appops set "$PKG" REQUEST_INSTALL_PACKAGES allow
+  mdm_in_front || adb shell am start -W -n "$PKG/$ACTIVITY" > /dev/null
+  update_say update-main
+  sleep 2
+  settings_in_front && adb shell input keyevent KEYCODE_BACK
+  stage_wait Running 60
+  both "$lang" downloads-run
+  update_say update-main
+  stage_wait Waiting
+  both "$lang" waiting
+  update_say update-main
+  stage_wait Installing
+  wait_for 60 view_there Update || fail "Android's question didn't come ($lang)"
+  adb exec-out screencap -p > "$OUT/$lang-light-update-android-asks.png"
+  tap_view Cancel
+  stage_wait 'Failed(Cancelled)' 30
+  both "$lang" cancelled
+  update_say update-second
+  sleep 2
+  back
+  update_open stranger
+  update_say update-main
+  stage_wait 'Metered*'
+  update_say update-main
+  stage_wait 'Failed(OtherSigner)' 180
+  both "$lang" other-signer
+  update_log > "$OUT/$lang-update-app.log"
+  adb shell svc wifi enable
+}
+echo "== the full edition's own update"
+# On an empty list and with MDM's transfer job over first: uninstalled while that job still ran, the
+# app took Android's system process with it (smoke.sh `uninstall_app`; CI run 51236249231).
+fresh_in "${LANGS%% *}"
+wait_for 30 no_transfer_job || fail "MDM's transfer job still runs 30 s after its list was cleared"
+adb uninstall "$PKG" > /dev/null || fail "adb uninstall failed before the update's pictures"
+# Slow enough for the download's pictures.
+update_server_start "$APK" 2000000
+adb install -r "$UPDATE_DIR/older.apk" > /dev/null
+for lang in $LANGS; do
+  update_pictures "$lang"
+done
 
 adb logcat -d > "$OUT/shots-logcat.txt" || true
 adb uninstall "$PKG" > /dev/null || true

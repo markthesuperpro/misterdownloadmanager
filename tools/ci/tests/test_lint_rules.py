@@ -215,6 +215,110 @@ class AndroidExported(unittest.TestCase):
         self.assertEqual([f.text for f in find("android-exported", files, allow=allow)], [".Hook", ".Files"])
 
 
+class AndroidDownloadTarget(unittest.TestCase):
+    WEB = """      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <data android:scheme="https" />
+      </intent-filter>
+"""
+    TYPED = """      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <data android:scheme="https" />
+        <data android:mimeType="*/*" />
+      </intent-filter>
+"""
+
+    def manifest(self, main: str, alias: str = "") -> dict[str, str]:
+        text = (f'<manifest><application>\n    <activity android:name=".MainActivity">\n{main}'
+                f'    </activity>\n')
+        if alias:
+            text += (f'    <activity-alias android:name=".DownloadLink" android:targetActivity=".MainActivity">\n'
+                     f'{alias}    </activity-alias>\n')
+        return {"android/app/src/main/AndroidManifest.xml": text + "</application></manifest>\n"}
+
+    def test_browser_activity_with_typed_filter_fires(self):
+        got = find("android-download-target", self.manifest(self.WEB + self.TYPED))
+        self.assertEqual([f.text for f in got], [".MainActivity"])
+
+    def test_typed_filter_on_an_alias_is_quiet(self):
+        self.assertEqual(find("android-download-target", self.manifest(self.WEB, self.TYPED)), [])
+        self.assertEqual(find("android-download-target", self.manifest(self.TYPED)), [])
+
+
+class AndroidAliasLibName(unittest.TestCase):
+    LIB = '      <meta-data android:name="android.app.lib_name" android:value="mdm" />\n'
+
+    def manifest(self, alias_body: str) -> dict[str, str]:
+        text = ('<manifest><application>\n'
+                f'    <activity android:name=".MainActivity">\n{self.LIB}    </activity>\n'
+                '    <activity-alias android:name=".DownloadLink" android:targetActivity=".MainActivity">\n'
+                f'{alias_body}    </activity-alias>\n'
+                '    <activity-alias android:name=".Other" android:targetActivity=".Plain">\n'
+                '    </activity-alias>\n'
+                '</application></manifest>\n')
+        return {"android/app/src/main/AndroidManifest.xml": text}
+
+    def test_alias_without_lib_name_fires(self):
+        got = find("android-alias-lib-name", self.manifest(""))
+        self.assertEqual([f.text for f in got], [".DownloadLink"])
+
+    def test_alias_with_lib_name_is_quiet(self):
+        self.assertEqual(find("android-alias-lib-name", self.manifest(self.LIB)), [])
+
+    def test_alias_before_an_activity_is_still_an_alias(self):
+        text = ('<manifest><application>\n'
+                f'    <activity android:name=".MainActivity">\n{self.LIB}    </activity>\n'
+                '    <activity-alias android:name=".DownloadLink" android:targetActivity=".MainActivity">\n'
+                '    </activity-alias>\n'
+                '    <activity android:name=".Later">\n      <intent-filter />\n    </activity>\n'
+                '</application></manifest>\n')
+        got = find("android-alias-lib-name", {"android/app/src/main/AndroidManifest.xml": text})
+        self.assertEqual([f.text for f in got], [".DownloadLink"])
+
+
+class RoadmapCut(unittest.TestCase):
+    def test_entry_stopping_at_in(self):
+        text = "- \u2705 A thing ([#1](u), in\n- \u2705 Another ([#2](u), in\n  [#9](u))\n"
+        self.assertEqual([f.line for f in find("roadmap-cut", {"ROADMAP.md": text})], [1])
+
+    def test_last_line_and_plain_in(self):
+        self.assertTrue(find("roadmap-cut", {"ROADMAP.md": "- A ([#1](u), in\n"}))
+        self.assertEqual(find("roadmap-cut", {"ROADMAP.md": "- what they pull in\n- B\n"}), [])
+
+
+class RoadmapFiles(unittest.TestCase):
+    LINK = "([#9](https://github.com/anefzaoui/misterdownloadmanager/issues/9))"
+    PAGE = f"# Roadmap\n\n## Done since 0.1.0\n\n- \u2705 Old {LINK}\n\n## Planned\n\n### Downloads\n\n- \U0001f4cb Mirrors {LINK}\n"
+
+    def test_good_files_and_the_readme_pass(self):
+        files = {"ROADMAP.md": self.PAGE, "roadmap/README.md": "# How\n",
+                 "roadmap/a.md": f"### Done\n\nReplaces: Mirrors\n\n- Mirrors {self.LINK}\n"}
+        self.assertEqual(find("roadmap", files), [])
+        self.assertEqual(find("roadmap-item", files, {"roadmap/a.md": {1}}), [])
+
+    def test_bad_files_say_what_to_write(self):
+        files = {"roadmap/cut.md": f"### Done\n\n- A thing {self.LINK[:-1]}, in\n",
+                 "roadmap/deep/x.md": "x\n",
+                 "roadmap/head.md": f"### Finished\n\n- A thing {self.LINK}\n",
+                 "roadmap/link.md": "### Done\n\n- A thing\n"}
+        got = {f.path: (f.line, f.what) for f in find("roadmap", files)}
+        for path, line, says in (("roadmap/cut.md", 3, "cut short"), ("roadmap/deep/x.md", 0, "sit directly in"),
+                                 ("roadmap/head.md", 1, "one of `### Done`"),
+                                 ("roadmap/link.md", 3, "no link to an issue")):
+            with self.subTest(path):
+                self.assertEqual(got[path][0], line)
+                self.assertIn(says, got[path][1])
+
+    def test_an_item_it_cant_replace_fails_only_the_change_that_adds_it(self):
+        files = {"ROADMAP.md": self.PAGE,
+                 "roadmap/a.md": f"### Done\n\nReplaces: Gone\n\n- A {self.LINK}\n",
+                 "roadmap/b.md": f"### Done\n\nReplaces: Mirrors\n\n- B {self.LINK}\n",
+                 "roadmap/c.md": f"### Done\n\nReplaces: Mirrors\n\n- C {self.LINK}\n"}
+        got = find("roadmap-item", files, {"roadmap/a.md": {3}, "roadmap/c.md": {3}})
+        self.assertEqual([(f.path, f.line) for f in got], [("roadmap/a.md", 3), ("roadmap/c.md", 3)])
+        self.assertEqual(find("roadmap-item", files, {"crates/x.rs": {1}}), [])
+
+
 class ConflictMarker(unittest.TestCase):
     def test_fires(self):
         text = f"a\n{OURS}\nb\n{'=' * 7}\nc\n{THEIRS}\n"
@@ -304,6 +408,36 @@ class DebugCode(unittest.TestCase):
     def test_marker(self):
         src = "fn f() {\n    // debug-code-ok: the command line's answer, on its terminal\n    println!(\"ok\");\n}\n"
         self.assertEqual(self.lines({"crates/a/src/x.rs": src}), [])
+
+
+class TestApp(unittest.TestCase):
+    def lines(self, src: str) -> list[int]:
+        return [f.line for f in find("test-app", {"crates/app/src/x.rs": src})]
+
+    def test_fires_on_an_app_or_a_runtime_that_never_ends(self):
+        for src in ("fn app() -> std::mem::ManuallyDrop<App> {",
+                    "fn app() -> ManuallyDrop<crate::app::App> {",
+                    "    std::mem::ManuallyDrop::new(App::assemble(",
+                    "    ManuallyDrop::new(\n        App::assemble(",
+                    "    std::mem::forget(app);",
+                    "    let rt = Box::leak(Box::new(\n        tokio::runtime::Builder::new_current_thread()",
+                    "    Box::leak(Box::new(tokio::runtime::Builder::new_multi_thread()",
+                    "    Box::leak(Box::new(Runtime::new().unwrap()));"):
+            with self.subTest(src=src):
+                self.assertEqual(self.lines(src), [1])
+
+    def test_one_that_ends_and_other_leaks_pass(self):
+        src = ("fn app() -> TestApp {\n    TestApp::new(TestRuntime::idle(), loaded, start)\n}\n"
+               "// never a ManuallyDrop<App>\n"
+               "let gate: &'static Mutex<()> = Box::leak(Box::new(Mutex::new(())));\n"
+               "let job = ManuallyDrop::new(job);\nstd::mem::forget(unasked);\n"
+               "let rt = tokio::runtime::Runtime::new().unwrap();\n")
+        self.assertEqual(self.lines(src), [])
+
+    def test_marker(self):
+        src = ("// test-app-ok: its look-up threads outlive the test\n"
+               "Box::leak(Box::new(tokio::runtime::Runtime::new().unwrap()));\n")
+        self.assertEqual(self.lines(src), [])
 
 
 class PrivatePath(unittest.TestCase):
