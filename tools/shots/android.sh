@@ -194,9 +194,25 @@ click_n_load() {
     shot "$lang-$m-clicknload-settings"
   done
   show phone-tab:downloads 2
-  adb shell am start -n "$PKG/$ACTIVITY" --ez com.misterdownloadmanager.android.OPEN_BROWSER true \
-    --es com.misterdownloadmanager.android.BROWSER_URL "$(device_arg "$LAB/clicknload")" > /dev/null
-  wait_for 60 view_there "Click'n'Load, fetch" || fail "the browser didn't show the page with Click'n'Load buttons ($lang)"
+  # Open it as a real web link, through MainActivity's ordinary ACTION_VIEW handler.
+  # This is the same path Android uses when another app opens an HTTP link in MDM.
+  adb shell am start -W -n "$PKG/$ACTIVITY" \
+    -a android.intent.action.VIEW -d "$LAB/clicknload" \
+    > "$OUT/$lang-clicknload-launch.txt" 2>&1 \
+    || fail "could not launch the Click'n'Load test page ($lang; see $lang-clicknload-launch.txt)"
+
+  wait_for 60 view_there "Click'n'Load, fetch" || {
+    adb shell dumpsys activity activities > "$OUT/$lang-clicknload-activities.txt" 2>&1 || true
+    adb shell dumpsys window windows > "$OUT/$lang-clicknload-windows.txt" 2>&1 || true
+    adb logcat -d -s mdm mdm-browser chromium AndroidRuntime ActivityTaskManager \
+      > "$OUT/$lang-clicknload-logcat.txt" 2>&1 || true
+    adb shell uiautomator dump /sdcard/mdm-clicknload.xml \
+      > "$OUT/$lang-clicknload-ui-dump.log" 2>&1 || true
+    adb shell cat /sdcard/mdm-clicknload.xml \
+      > "$OUT/$lang-clicknload-ui.xml" 2>&1 || true
+    adb exec-out screencap -p > "$OUT/$lang-clicknload-failed.png" 2>/dev/null || true
+    fail "the browser did not render the Click'n'Load test page ($lang; see $lang-clicknload-*)"
+  }
   tap_view "Click'n'Load"
   sleep 5
   shot "$lang-light-clicknload-asks"
