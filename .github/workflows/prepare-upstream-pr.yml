@@ -117,22 +117,22 @@ jobs:
             echo "Preserved fork README.md."
           fi
 
-          # The Android screenshot script has overlapping fork/upstream changes. The fork version below
-          # includes the upstream handed-link and Click'n'Load screenshot coverage, while retaining
-          # fork-specific language sharding and bounded adb diagnostics. Use it only for this exact
-          # reviewed upstream blob; later upstream edits must be reconciled before syncing.
+          # Upstream's newer screenshot script adds the update-flow tests and fixes app teardown.
+          # The shared device.sh is identical in both repositories and bounds every adb call, so
+          # take the reviewed upstream script rather than dropping those tests or duplicating timeout
+          # handling here. Keep the exact blob guard: a later upstream edit needs another review.
           if git ls-files -u -- tools/shots/android.sh | grep -q .; then
             upstream_android_blob="$(git rev-parse "$upstream:tools/shots/android.sh")"
-            expected_upstream_android_blob="d61457f769e69a16f921b20b4777c5837e3c13ea"
+            expected_upstream_android_blob="28fd8d2739ca32c7695855e9d74526a6bcf423bd"
 
             if [ "$upstream_android_blob" != "$expected_upstream_android_blob" ]; then
               echo "::error::tools/shots/android.sh changed upstream; review and reconcile it before syncing."
               exit 1
             fi
 
-            git checkout --ours -- tools/shots/android.sh
+            git checkout --theirs -- tools/shots/android.sh
             git add tools/shots/android.sh
-            echo "Applied the reviewed Android screenshot-script merge."
+            echo "Applied the reviewed upstream Android screenshot script; shared adb bounds remain in device.sh."
           fi
 
           # Stop if conflicts remain outside the exclusions.
