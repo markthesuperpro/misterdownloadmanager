@@ -186,7 +186,7 @@ handed() {
 # grabber, the question about the site whose page sent links, and Link grabber with them. The page
 # is opened once: a site brings MDM in front once a minute.
 click_n_load() {
-  local lang=$1 mode m
+  local lang=$1 mode m clicknload_status
 
   # This screenshot flow belongs to the upstream Click'n'Load browser feature. The sync-preparation
   # PR itself is tested against fork main, whose labserver deliberately doesn't have this page yet.
