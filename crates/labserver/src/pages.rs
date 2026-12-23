@@ -1,6 +1,6 @@
 //! Web pages for the browser extension's tests (tools/extension/e2e.mjs): `/page` (links, videos,
 //! audio, adaptive streams; optionally under a strict Content-Security-Policy), `/formpage`
-//! (forms that post to `/form`), `/cookie` (sets cookies) and their `/assets`; and `/declared`, a
+//! (forms that post to `/form`), `/clicknload` (Click'n'Load buttons), `/cookie` (sets cookies) and their `/assets`; and `/declared`, a
 //! page that declares one video and hides another (#1076, the video look-up's tests). Styles and scripts
 //! are files, never inline, so the pages work under `csp=strict`.
 
@@ -149,7 +149,7 @@ const GALLERY: &str = concat!(
 );
 
 /// `/page?title=TEXT&link=PATH&files=N&pathlen=L&images=1&video=PATH|1&w=&h=&muted_loop=1&iframe=1&shadow=1&several=N&audio=PATH|1&
-/// hls=1&dash=1&drm=1&hls2=1&dash2=1&hlsg=SITE&csp=strict`: a web page with what the browser
+/// hls=1&hlssubs=1&dash=1&drm=1&hls2=1&dash2=1&hlsg=SITE&csp=strict`: a web page with what the browser
 /// extension acts on (see `HELP`).
 pub(crate) async fn page(RawQuery(q): RawQuery, headers: HeaderMap) -> Response {
     let pairs = pairs(q);
@@ -173,6 +173,7 @@ pub(crate) async fn page(RawQuery(q): RawQuery, headers: HeaderMap) -> Response 
     // A player for each stream asked for, in this order.
     let mut streams: Vec<(&str, &str)> = [
         ("hls", "/hls/master.m3u8"),
+        ("hlssubs", "/hls/subs.m3u8"),
         ("dash", "/dash/manifest.mpd"),
         ("drm", "/dash/protected.mpd"),
         ("hls2", "/hls2/playlist?id=lab"),
@@ -408,6 +409,13 @@ pub(crate) async fn declared(RawQuery(q): RawQuery) -> Response {
         esc(&hidden)
     );
     html(body)
+}
+
+/// `/clicknload`: a link site's page with Click'n'Load buttons (a form, a script's `submit`,
+/// `fetch`, `XMLHttpRequest`, and one whose links can't be read), for the phone's browser
+/// (tools/android/smoke.sh). Its encrypted links were made with OpenSSL.
+pub(crate) async fn click_n_load() -> Response {
+    html(include_str!("../assets/clicknload.html").to_owned())
 }
 
 /// `/formpage?size=1M&name=report.zip&token=abc&with=QUERY`: three forms that post to `/form`

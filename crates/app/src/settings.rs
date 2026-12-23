@@ -417,8 +417,12 @@ pub struct Settings {
     /// `mdm_ipc::capture::VIDEO_PANEL_SCALES` (80, 100 or 120). The host reads it too.
     pub video_panel_scale: u16,
     /// General: also take the listed types the browser would open itself (a PDF in its viewer,
-    /// an MP3 in its player); holding Alt while clicking leaves one to the browser.
+    /// an MP3 in its player); holding the bypass key while clicking leaves one to the browser.
     pub capture_opened: bool,
+    /// General → Keys: the key held while clicking a link to leave its download to the browser
+    /// instead of MDM: one of `mdm_ipc::capture::BYPASS_KEYS` ("Alt", "Ctrl", "Shift" or
+    /// "Delete"); Alt by default. The browser extension reads it (`bypassKey`).
+    pub capture_bypass_key: String,
     /// File types: files smaller than this (KB) stay with the browser; 0 takes any size.
     pub capture_min_kb: u64,
     /// Options → Regional: how dates and times are written.
@@ -455,6 +459,11 @@ pub struct Settings {
     /// and Download complete windows open in a stack in the bottom corner of the main window's
     /// screen. Off, they open over the main window as before. On.
     pub stack_download_windows: bool,
+    /// Where the user last moved each kind of download window (#2728: "progress", "complete",
+    /// "group-done"): its top left corner in screen pixels. The next window of that kind opens
+    /// there (inside the screen), stacked or not, after a restart too. A kind not listed opens in
+    /// the stack (or over the main window, the stack turned off).
+    pub download_window_places: Vec<(String, [i32; 2])>,
     /// The progress window's details (connections, segments; a torrent's tabs) as Show / Hide
     /// details last left them (#2759 in #2739): the next window opens so, after a restart too.
     /// Shown.
@@ -494,12 +503,22 @@ pub struct Settings {
     pub site_rules: Vec<mdm_ipc::siterules::SiteRule>,
     /// Proxy / Socks: 0 none, 1 system, 2 automatic script, 3 manual.
     pub proxy_from_browser: bool,
+    /// 1, "Use system settings", by default (#2730); a list saved before #2730 with "No
+    /// proxy/socks" and the browser's box ticked (which went through the system's proxy) is read
+    /// as 1 once ([`Settings::proxy_from_before_2730`]).
     pub proxy_mode: u8,
-    /// "No proxy/socks" was chosen on the Proxy / Socks page (#1616): clicked, or the browser
-    /// box unticked while it was on. yt-dlp and gallery-dl then go direct too (`Proxy::Direct`).
-    /// The untouched default, and a list saved before this setting (`proxy_mode: 0` says
-    /// nothing about who set it), keep them on the system's proxy, as before.
+    /// "No proxy/socks" was clicked on the Proxy / Socks page, or the browser box unticked while
+    /// it was on (#1616). Since #2730 "No proxy/socks" is direct for everything whatever it says;
+    /// kept for an older MDM reading the list, which sends yt-dlp and gallery-dl direct only when
+    /// it is on.
     pub proxy_none_chosen: bool,
+    /// Saved by a version where "No proxy/socks" is direct (#2730): a list or a settings text
+    /// without it is switched once ([`Settings::proxy_from_before_2730`]), one with it never
+    /// again, even after 0.6.0 saved the list (an older version keeps the keys it doesn't know,
+    /// #1891) or after an export went back and forth. A new setup has it; a file without it,
+    /// not.
+    #[serde(default)]
+    pub proxy_2730: bool,
     pub proxy_script: String,
     pub proxy_host: String,
     pub proxy_port: String,
@@ -786,9 +805,12 @@ pub struct Settings {
     /// Link grabber's window as the user last sized it (#714): its client, width and height in
     /// the layout's points (the same at any interface size). None: its least size.
     pub grabber_size: Option<[u32; 2]>,
-    /// Link grabber's Queue row (#2678): the queue (by name) its downloads went to last time;
-    /// None, or a queue no longer there: the main download queue.
-    pub grabber_queue: Option<String>,
+    /// The queue (by name) chosen last, offered first by everything that asks for one (#3611:
+    /// Download later's panel and sheet, Link grabber's Queue row #2678); None, or a queue no
+    /// longer there: the main download queue. Saved under the name it had when only Link
+    /// grabber kept it.
+    #[serde(rename = "grabber_queue")]
+    pub last_queue: Option<String>,
     /// The Scheduler's window as the user last sized it: its client, width and height in the
     /// layout's points. None: IDM's.
     pub scheduler_size: Option<[u32; 2]>,
@@ -948,6 +970,7 @@ impl Default for Settings {
             video_panel_full: false,
             video_panel_scale: 100,
             capture_opened: true,
+            capture_bypass_key: mdm_ipc::capture::BYPASS_KEYS[0].into(),
             capture_min_kb: 0,
             regional: crate::regional::Regional::default(),
             speed_bits: false,
@@ -962,6 +985,7 @@ impl Default for Settings {
             show_progress: true,
             show_progress_minimized: false,
             stack_download_windows: true,
+            download_window_places: Vec::new(),
             progress_details: true,
             only_add_to_queue: false,
             start_immediately: true,
@@ -975,8 +999,11 @@ impl Default for Settings {
             conn_exceptions: Vec::new(),
             site_rules: Vec::new(),
             proxy_from_browser: true,
-            proxy_mode: 0,
+            // "Use system settings" (#2730): what the untouched "No proxy/socks" with the browser
+            // box ticked always did.
+            proxy_mode: 1,
             proxy_none_chosen: false,
+            proxy_2730: true,
             proxy_script: String::new(),
             proxy_host: String::new(),
             proxy_port: String::new(),
@@ -1080,7 +1107,7 @@ impl Default for Settings {
             grabber_hide_pages: true,
             add_url_page_files: false,
             grabber_size: None,
-            grabber_queue: None,
+            last_queue: None,
             scheduler_size: None,
             column_widths: Vec::new(),
             file_info_width: None,
@@ -1512,6 +1539,8 @@ impl Settings {
             dht: self.torrent_dht,
             lsd: self.torrent_lsd,
             proxy,
+            // "No proxy/socks": the HTTP trackers too, directly (#2730).
+            direct: self.proxy() == mdm_engine::Proxy::Direct,
             blocklist,
             banned: self.banned_peers(),
             // The chosen network adapter (#35, #143); the session takes it again when it starts.
@@ -1546,6 +1575,13 @@ impl Settings {
         };
         let manual = self.manual_proxy().map(|(kind, _, _)| kind);
         match self.proxy_mode {
+            // "No proxy/socks" (#2730): straight to the servers, for everything MDM sends and
+            // runs: the downloads, its own requests, and yt-dlp and gallery-dl kept off the
+            // system's and the environment's proxy (`Proxy::Direct`). Before, with "Use
+            // proxy/socks from a browser's request if there are download errors" ticked, it was
+            // the system's proxy. A download the browser handed over through a proxy of its own
+            // still takes that one (`proxy_for`, #42).
+            0 => Proxy::Direct,
             1 => system(),
             2 => crate::pacfetch::script(&self.proxy_script)
                 .map_or(Proxy::System, |script| Proxy::Pac { script }),
@@ -1561,20 +1597,32 @@ impl Settings {
                     https: kind.is_socks() || self.proxy_https,
                 }
             }
-            // "Use proxy/socks from a browser's request": browsers use Windows' proxy settings,
-            // so with no proxy of our own so do we (none set there: direct, as before).
+            // A manual proxy with no address typed, with "Use proxy/socks from a browser's
+            // request" ticked: browsers use the system's proxy settings, so do we (as before).
             _ if self.proxy_from_browser => system(),
-            // #1616: chosen on purpose, the helpers go direct too; the untouched default leaves
-            // them on the system's proxy.
-            0 if self.proxy_none_chosen => Proxy::Direct,
             _ => Proxy::None,
         }
+    }
+
+    /// A list saved before #2730, once as it is loaded: "No proxy/socks" with "Use proxy/socks
+    /// from a browser's request if there are download errors" ticked went through the system's
+    /// proxy, so it becomes "Use system settings" and goes on as it did (clicked or not). With
+    /// the box unticked it went direct, and stays. Never again once [`Settings::proxy_2730`]
+    /// says a version with #2730 had it. Whether it changed.
+    pub fn proxy_from_before_2730(&mut self) -> bool {
+        let systems = !self.proxy_2730 && self.proxy_mode == 0 && self.proxy_from_browser;
+        if systems {
+            self.proxy_mode = 1;
+        }
+        self.proxy_2730 = true;
+        systems
     }
 
     /// Whether [`Self::proxy`] is the system's settings ("Use system settings", or the
     /// browser's proxy with no proxy of MDM's own): the system's script is then watched for.
     pub fn follows_system(&self) -> bool {
         match self.proxy_mode {
+            0 => false,
             1 => true,
             2 => false,
             3 if self.manual_proxy().is_some() => false,
@@ -1899,8 +1947,8 @@ pub fn dns_choice(
 }
 
 /// The proxy MDM's own downloads go through (its helpers, its updates, a crash report's
-/// symbols): Options → Proxy / Socks, kept in step by the app ([`share_proxy`]); Windows' own
-/// settings in a process without them (the crash monitor).
+/// symbols): Options → Proxy / Socks, kept in step by the app ([`share_proxy`]); the system's
+/// settings in a process that hasn't read them (the crash monitor reads them itself, #2730).
 static OWN_PROXY: std::sync::RwLock<Option<mdm_engine::Proxy>> = std::sync::RwLock::new(None);
 /// The same for Options → Connection → DNS ([`share_dns`]).
 static OWN_DNS: std::sync::RwLock<Option<mdm_engine::DnsChoice>> = std::sync::RwLock::new(None);
@@ -1926,6 +1974,63 @@ pub fn share_dns(dns: mdm_engine::DnsChoice) {
 
 static OWN_ROUTE: std::sync::RwLock<mdm_engine::Route> =
     std::sync::RwLock::new(mdm_engine::Route::Any);
+
+/// Options → General → Keys: the key names as the Options, the errors and the Link grabber show
+/// them, in the order of `mdm_ipc::capture::BYPASS_KEYS` (the Key to hold list offers
+/// [`offered_bypass_key_labels`], without Ctrl on a Mac).
+pub const BYPASS_KEY_LABELS: [&str; 4] = [
+    // i18n: Options → General → Keys: the Alt key (Option on a Mac), held while clicking a link to leave its download to the browser
+    crate::i18n::mark("Alt"),
+    // i18n: Options → General → Keys: the Ctrl key, held while clicking a link to leave its download to the browser
+    crate::i18n::mark("Ctrl"),
+    // i18n: Options → General → Keys: the Shift key, held while clicking a link to leave its download to the browser
+    crate::i18n::mark("Shift"),
+    // i18n: Options → General → Keys: the Delete key (Del on some keyboards), held while clicking a link to leave its download to the browser
+    crate::i18n::mark("Del/Delete"),
+];
+
+/// The key's name as the interface shows it ("Alt", "Ctrl", "Shift" or "Del/Delete"), translated
+/// as the keyboard shows key names; Alt for anything else (Ctrl on a Mac too).
+pub fn bypass_key_label(key: &str) -> &'static str {
+    let at = mdm_ipc::capture::BYPASS_KEYS
+        .iter()
+        .position(|k| *k == mdm_ipc::capture::clean_bypass_key(key))
+        .unwrap_or(0);
+    crate::i18n::t(BYPASS_KEY_LABELS[at])
+}
+
+/// The keys Options → General → Keys lists on this platform, as its list shows them, in the
+/// order of `mdm_ipc::capture::OFFERED_BYPASS_KEYS` (no Ctrl on a Mac, where Ctrl+click is the
+/// context menu).
+pub fn offered_bypass_key_labels() -> Vec<&'static str> {
+    mdm_ipc::capture::OFFERED_BYPASS_KEYS
+        .iter()
+        .map(|k| bypass_key_label(k))
+        .collect()
+}
+
+/// The bypass key the errors' and the Link grabber's advice name (Options → General → Keys),
+/// kept in step by the app ([`share_bypass_key`]); Alt in a process without them.
+static OWN_BYPASS_KEY: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
+/// Keep [`bypass_key`] on the settings' bypass key (cheap when it didn't change).
+pub fn share_bypass_key(key: &str) {
+    let key = mdm_ipc::capture::clean_bypass_key(key);
+    let mut slot = OWN_BYPASS_KEY.write().unwrap_or_else(|e| e.into_inner());
+    if slot.as_deref() != Some(key) {
+        *slot = Some(key.to_owned());
+    }
+}
+
+/// The key held while clicking a link to leave its download to the browser, as the settings
+/// saved it (Alt before the app shared it).
+pub fn bypass_key() -> String {
+    OWN_BYPASS_KEY
+        .read()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone()
+        .unwrap_or_else(|| mdm_ipc::capture::BYPASS_KEYS[0].to_owned())
+}
 
 /// Keep [`own_net`], yt-dlp and the media-server checks on the chosen network adapter as it is
 /// now (#35; the adapter watch in `netwatch`).
@@ -2627,6 +2732,31 @@ mod tests {
         assert!(r.takes_torrents());
         assert_eq!(r.auto_types, d.auto_types);
         assert_eq!(r.capture_min_kb, d.capture_min_kb);
+        // Options → General → Keys: the key held while clicking a link to leave it to the browser.
+        assert_eq!(r.bypass_key(), "Alt");
+        let ctrl = Settings {
+            capture_bypass_key: "Ctrl".into(),
+            ..Settings::default()
+        };
+        assert_eq!(
+            read(&ctrl).bypass_key(),
+            if cfg!(target_os = "macos") {
+                "Alt"
+            } else {
+                "Ctrl"
+            },
+            "Ctrl is not offered on a Mac, where Ctrl+click is the context menu"
+        );
+        let del = Settings {
+            capture_bypass_key: "Del".into(),
+            ..Settings::default()
+        };
+        assert_eq!(read(&del).bypass_key(), "Delete", "the key's other label");
+        let cmd = Settings {
+            capture_bypass_key: "Cmd".into(),
+            ..Settings::default()
+        };
+        assert_eq!(read(&cmd).bypass_key(), "Alt", "the old choice is gone");
         for on in [false, true] {
             let s = Settings {
                 torrent_associations: Some(on),
@@ -2651,19 +2781,47 @@ mod tests {
         assert!(!r.takes_magnets());
     }
 
-    /// #1616: "No proxy/socks" chosen on purpose is told apart from the untouched default: only
-    /// the choice keeps yt-dlp and gallery-dl direct (`Proxy::Direct`). A list from before (no
-    /// such key) reads as before, and the choice is kept across a save.
+    /// #2730: "No proxy/socks" is direct for everything (`Proxy::Direct`: the downloads, MDM's own
+    /// requests, and yt-dlp and gallery-dl kept off the system's and the environment's proxy),
+    /// with "Use proxy/socks from a browser's request if there are download errors" ticked or
+    /// not, clicked or not; the system's script isn't watched for. Before, with the box ticked
+    /// (the default) it was the system's proxy. The default is "Use system settings".
+    #[test]
+    fn no_proxy_is_direct_and_the_default_is_the_systems_settings() {
+        use mdm_engine::Proxy;
+        let new = Settings::default();
+        assert_eq!(new.proxy_mode, 1, "the default: Use system settings");
+        assert_eq!(new.proxy(), Proxy::System);
+        assert!(new.follows_system());
+        for from_browser in [true, false] {
+            for chosen in [true, false] {
+                let s = Settings {
+                    proxy_mode: 0,
+                    proxy_from_browser: from_browser,
+                    proxy_none_chosen: chosen,
+                    ..Settings::default()
+                };
+                assert_eq!(
+                    s.proxy(),
+                    Proxy::Direct,
+                    "box {from_browser}, chosen {chosen}"
+                );
+                assert!(!s.follows_system(), "box {from_browser}, chosen {chosen}");
+            }
+        }
+    }
+
+    /// #1616, #2730: "No proxy/socks" is direct, chosen by a click or not (a list saved before
+    /// #1616 with the box unticked too: its helpers now go direct as well), and the choice is
+    /// kept across a save. Another mode is that mode's proxy; a manual one with no address typed
+    /// is none (the system's with the browser box ticked), as before.
     #[test]
     fn no_proxy_chosen_is_told_apart_from_the_default() {
         use mdm_engine::Proxy;
         let read = |json: serde_json::Value| serde_json::from_value::<Settings>(json).unwrap();
-        // The untouched default: the browser box ticked, so the system's settings, as before.
-        assert_eq!(Settings::default().proxy(), Proxy::System);
-        // A list saved before #1616 with the box unticked: no proxy, the helpers as before.
         let old = read(serde_json::json!({"proxy_mode": 0, "proxy_from_browser": false}));
         assert!(!old.proxy_none_chosen);
-        assert_eq!(old.proxy(), Proxy::None);
+        assert_eq!(old.proxy(), Proxy::Direct);
         let chosen = read(serde_json::json!({
             "proxy_mode": 0,
             "proxy_from_browser": false,
@@ -2674,16 +2832,13 @@ mod tests {
         let saved = serde_json::to_value(&chosen).unwrap();
         assert_eq!(saved["proxy_none_chosen"], true);
         assert_eq!(read(saved).proxy(), Proxy::Direct);
-        // The browser box ticked: the browser's (Windows') proxy, as before, chosen or not.
         let mut s = chosen.clone();
-        s.proxy_from_browser = true;
-        assert_eq!(s.proxy(), Proxy::System);
-        // Another mode: that mode's proxy; a manual one with no address typed: none, as before.
-        s.proxy_from_browser = false;
         s.proxy_mode = 1;
         assert_eq!(s.proxy(), Proxy::System);
         s.proxy_mode = 3;
         assert_eq!(s.proxy(), Proxy::None);
+        s.proxy_from_browser = true;
+        assert_eq!(s.proxy(), Proxy::System);
     }
 
     /// #1581: private-window downloads are kept in the list by default, for a new list and for
@@ -3190,13 +3345,17 @@ mod tests {
         assert_eq!(old.video_cookies(), None);
         assert_eq!(Settings::default().video_cookies(), None);
         assert_eq!(old.connections_for(&url("https://fast.org/a")), 32);
-        // IDM's default: no proxy, but "use the browser's proxy" ticked — the browser's is
-        // Windows' (none set there: direct).
+        // The default (#2730): Use system settings, its automatic configuration script
+        // followed too (#1448).
+        assert_eq!(s.proxy_mode, 1);
         assert_eq!(s.proxy(), mdm_engine::Proxy::System);
-        // #1448: the system's settings are followed, its automatic configuration script too.
         assert!(s.follows_system());
+        // No proxy/socks: direct, the browser's box ticked or not, and no script followed.
+        s.proxy_mode = 0;
+        assert_eq!(s.proxy(), mdm_engine::Proxy::Direct);
+        assert!(!s.follows_system());
         s.proxy_from_browser = false;
-        assert_eq!(s.proxy(), mdm_engine::Proxy::None);
+        assert_eq!(s.proxy(), mdm_engine::Proxy::Direct);
         assert!(!s.follows_system());
         s.proxy_mode = 1;
         assert!(s.follows_system());

@@ -52,6 +52,13 @@ pub struct Progress {
     /// are; the engine's `fetch` keeps a whole one). Deleting the download with its files
     /// removes them.
     pub merge_failed: Option<Vec<PathBuf>>,
+    /// Its saved file holds no picture, though the quality chosen is a video (#3527): that
+    /// quality as yt-dlp said it (`MDMQ`'s `2854 1920x1080`). The download failed; the file
+    /// stays as it is, named in [`Progress::merge_failed`] (deleting the download with its files
+    /// removes it).
+    pub no_picture: Option<String>,
+    /// It failed for want of MDM's own ffmpeg, which can't start and couldn't be repaired (#3540).
+    pub ffmpeg: Option<FfmpegTrouble>,
     /// The chapter files yt-dlp wrote when split-chapters was used: exact paths, collected from
     /// its `MDMC` line after `--split-chapters`. Empty when the download was not split.
     pub chapter_files: Vec<PathBuf>,
@@ -63,15 +70,22 @@ pub struct Progress {
     /// the recording has started whatever `recorded` says. False otherwise, and again once a run
     /// ends.
     pub recording: bool,
+    /// The run has the page (the look-up it was chosen from, or its own) and starts from it:
+    /// yt-dlp chooses the formats, the media servers are checked, the first connection is made.
+    /// No byte can have come yet ([`Stage::Starting`]). False while the page is being read.
+    pub starting: bool,
 }
 
 /// What a video download does now ([`Progress::stage`], #2201): what a status line names while
 /// the bytes alone say nothing (none yet, or all of them in).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stage {
-    /// yt-dlp reads the page (or the look-up it was chosen from is waited for) and starts: no
-    /// byte can come yet.
+    /// yt-dlp reads the page (or the look-up it was chosen from is waited for): no byte can
+    /// come yet.
     GettingVideo,
+    /// The page is in hand ([`Progress::starting`]): yt-dlp chooses the formats and the first
+    /// connection is made. No byte yet.
+    Starting,
     /// The streams come down.
     Downloading,
     /// Every stream is in: their file being joined into one (`Progress::merging`).
@@ -81,7 +95,45 @@ pub enum Stage {
     Finishing,
 }
 
+/// Why MDM's own ffmpeg, which can't start, is still broken after its repair
+/// ([`Progress::ffmpeg`]).
+#[derive(Clone, Debug)]
+pub enum FfmpegTrouble {
+    /// It was installed again and can't start all the same: something on the computer (often a
+    /// security program) removes or blocks its files, in this folder.
+    Again(PathBuf),
+    /// It couldn't be installed again (why).
+    NotRepaired(Arc<crate::Error>),
+}
+
+impl FfmpegTrouble {
+    /// In English, for the command line.
+    pub fn english(&self) -> String {
+        match self {
+            FfmpegTrouble::Again(folder) => format!(
+                "MDM installed its own ffmpeg again, but it still can't start: a security program may be removing or blocking its files. Allow the folder {} there, then try again after 10 minutes: MDM installs ffmpeg once more",
+                folder.display()
+            ),
+            FfmpegTrouble::NotRepaired(e) => {
+                format!("MDM tried to install its own ffmpeg again, but couldn't: {e}")
+            }
+        }
+    }
+}
+
 impl Progress {
+    /// Why it failed, in English, with what is wrong with MDM's own ffmpeg when that is why (the
+    /// command line); None while it hasn't failed.
+    pub fn failure(&self) -> Option<String> {
+        let State::Failed(e) = &self.state else {
+            return None;
+        };
+        Some(match &self.ffmpeg {
+            Some(trouble) => format!("{e}. {}", trouble.english()),
+            None => e.clone(),
+        })
+    }
+
     /// What the run does now, from what it has said so far (meaningful while it runs).
     pub fn stage(&self) -> Stage {
         if self.merging.is_some() {
@@ -89,7 +141,11 @@ impl Progress {
         }
         let begun = self.downloaded > 0 || self.recorded > 0 || self.recording;
         if !begun && self.engine.is_none() {
-            return Stage::GettingVideo;
+            return if self.starting {
+                Stage::Starting
+            } else {
+                Stage::GettingVideo
+            };
         }
         match self.total {
             // A live recording has no end to reach.
@@ -675,7 +731,7 @@ fn subtitle_streams(ffprobe: &Path, file: &Path) -> usize {
 
 fn mux_sidecars(
     f: &Path,
-    sidecars: &[(PathBuf, String)],
+    sidecars: &[(PathBuf, String, String)],
     ffmpeg: Option<&Path>,
     progress: &Mutex<Progress>,
 ) -> bool {
@@ -718,7 +774,7 @@ fn mux_sidecars(
     let mut cmd = crate::proc::program(ff);
     cmd.args(["-nostdin", "-y", "-v", "error", "-i"])
         .arg(ff_file(f));
-    for (p, _) in sidecars {
+    for (p, _, _) in sidecars {
         cmd.arg("-i").arg(ff_file(p));
     }
     cmd.args(["-map", "0"]);
@@ -726,23 +782,46 @@ fn mux_sidecars(
         cmd.args(["-map", &format!("{}", i + 1)]);
     }
     cmd.args(["-c", "copy", "-c:s", codec]);
-    for (i, (_, lang)) in sidecars.iter().enumerate() {
+    for (i, (_, lang, title)) in sidecars.iter().enumerate() {
+        let stream_idx = existing_subs + i;
         if !lang.is_empty() {
-            let l: String = lang.chars().take(16).collect();
-            let stream_idx = existing_subs + i;
+            let l: String = crate::language::track_language(lang)
+                .chars()
+                .take(16)
+                .collect();
             cmd.args([
                 &format!("-metadata:s:s:{stream_idx}"),
                 &format!("language={l}"),
             ]);
         }
+        // The track's name, so a player (its Subtitle menu) names each one instead of
+        // showing every stream by its codec (`mov_text`): MP4 keeps it as handler_name, MKV
+        // as title.
+        if !title.is_empty() {
+            let t: String = title.chars().take(120).collect();
+            cmd.args([
+                &format!("-metadata:s:s:{stream_idx}"),
+                &format!("title={t}"),
+            ]);
+            if matches!(vext.as_str(), "mp4" | "m4v" | "mov") {
+                cmd.args([
+                    &format!("-metadata:s:s:{stream_idx}"),
+                    &format!("handler_name={t}"),
+                ]);
+            }
+        }
     }
     cmd.arg(ff_file(&temp));
     // A copy runs at the disk's speed: a minute, and a second for every 2 MB (as cover::embed).
     let timeout = Duration::from_secs(60 + in_len / (2 << 20));
+    // ffmpeg can end well on a damaged file it stopped reading early: what it made takes the
+    // video's place only when it holds all of it. Its size alone doesn't say so: the same
+    // streams come out a little smaller when another program wrote the file before.
     let ok = crate::proc::output(cmd, "ffmpeg", timeout).is_ok()
-        && std::fs::metadata(&temp).is_ok_and(|m| m.len() > 0 && m.len() >= in_len);
+        && std::fs::metadata(&temp).is_ok_and(|m| m.len() > 0)
+        && holds_all(ffprobe_of(ff).as_deref(), &temp, f);
     if ok && crate::cover::replace(&temp, f).is_ok() {
-        for (p, _) in sidecars {
+        for (p, _, _) in sidecars {
             let _ = std::fs::remove_file(p);
         }
         note(progress, "Embedded subtitles into the video".into());
@@ -772,7 +851,7 @@ fn finish_external_subs(
         .map(|s| s.to_string_lossy().into_owned())
         .unwrap_or_else(|| "video".into());
 
-    let mut sidecars: Vec<(PathBuf, String)> = Vec::new();
+    let mut sidecars: Vec<(PathBuf, String, String)> = Vec::new();
     for (idx, sub) in selected {
         let Some(bytes) = by.engine.handle.block_on(fetch_external_sub_bytes(
             sub,
@@ -789,10 +868,10 @@ fn finish_external_subs(
             continue;
         }
         let final_path = convert_sub_to_srt(&raw_path, dir, &stem, &tag, idx, ffmpeg);
-        sidecars.push((
-            final_path,
-            sub.lang.as_deref().map(str::trim).unwrap_or("").to_owned(),
-        ));
+        let name = sub.name.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let code = sub.lang.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let title = name.or(code).unwrap_or(&tag).to_owned();
+        sidecars.push((final_path, code.unwrap_or("").to_owned(), title));
     }
 
     if sidecars.is_empty() {
@@ -1331,19 +1410,37 @@ fn yt_dlp_leftover(rest: &str, outputs: bool) -> bool {
 /// [`yt_dlp_leftover`] tells them, letter case aside: what an unfinished run left, and with
 /// `outputs` the finished file and its subtitles. A file not of that shape is left alone.
 pub fn own_files(dir: &Path, stem: &str, outputs: bool) -> Vec<PathBuf> {
-    let prefix = format!("{}.", stem.to_lowercase());
-    let Ok(rd) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    rd.filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
-        .filter(|e| {
-            let name = e.file_name().to_string_lossy().to_lowercase();
-            name.strip_prefix(&prefix)
-                .is_some_and(|rest| yt_dlp_leftover(rest, outputs))
-        })
-        .map(|e| e.path())
-        .collect()
+    Looks::default().own_files(dir, stem, outputs)
+}
+
+/// Looks for what yt-dlp left ([`own_files`]) for many downloads one after the other, each folder
+/// read once: a folder's files as they were at its first look. Read again for each, thousands of
+/// videos deleted together took their folder's size times their number.
+#[derive(Default)]
+pub struct Looks(std::collections::HashMap<PathBuf, Vec<(String, PathBuf)>>);
+
+impl Looks {
+    /// [`own_files`], in the order of their names.
+    pub fn own_files(&mut self, dir: &Path, stem: &str, outputs: bool) -> Vec<PathBuf> {
+        let files = self.0.entry(dir.to_owned()).or_insert_with(|| {
+            let mut files: Vec<(String, PathBuf)> = (std::fs::read_dir(dir).into_iter())
+                .flatten()
+                .filter_map(Result::ok)
+                .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+                .map(|e| (e.file_name().to_string_lossy().to_lowercase(), e.path()))
+                .collect();
+            files.sort();
+            files
+        });
+        let prefix = format!("{}.", stem.to_lowercase());
+        let first = files.partition_point(|(name, _)| *name < prefix);
+        files[first..]
+            .iter()
+            .map_while(|(name, path)| Some((name.strip_prefix(&prefix)?, path)))
+            .filter(|(rest, _)| yt_dlp_leftover(rest, outputs))
+            .map(|(_, path)| path.clone())
+            .collect()
+    }
 }
 
 pub struct VideoJob {
@@ -1413,7 +1510,7 @@ impl Recorder {
 const RETRY_FILES: Duration = Duration::from_secs(10);
 
 /// `f` until it works, for [`RETRY_FILES`] at most; its last error then.
-fn retrying<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
+pub(crate) fn retrying<T>(mut f: impl FnMut() -> std::io::Result<T>) -> std::io::Result<T> {
     let end = Instant::now() + RETRY_FILES;
     loop {
         match f() {
@@ -1982,7 +2079,7 @@ fn probed(ffprobe: &Path, file: &Path) -> Option<Probed> {
         "-v",
         "warning",
         "-show_entries",
-        "format=duration:stream=codec_type,duration",
+        "format=duration:stream=codec_type,duration:stream_tags=DURATION",
         "-of",
         "json",
     ])
@@ -2002,12 +2099,45 @@ fn probed(ffprobe: &Path, file: &Path) -> Option<Probed> {
         .into_iter()
         .flatten()
         .filter(|s| matches!(s["codec_type"].as_str(), Some("audio" | "video")))
-        .map(|s| seconds(&s["duration"]))
+        // An MKV or a WebM says it in a tag of the stream's.
+        .map(|s| seconds(&s["duration"]).or_else(|| clock(s["tags"]["DURATION"].as_str()?)))
         .collect();
     Some(Probed {
         plays: seconds(&v["format"]["duration"])?,
         streams,
     })
+}
+
+/// The seconds of an MKV's `DURATION` tag, `00:01:02.345000000`.
+fn clock(tag: &str) -> Option<f64> {
+    let parts: Vec<f64> = tag
+        .trim()
+        .split(':')
+        .map(|p| p.parse().ok().filter(|p: &f64| p.is_finite() && *p >= 0.0))
+        .collect::<Option<_>>()?;
+    match parts.as_slice() {
+        [h, m, s] => Some(h * 3600.0 + m * 60.0 + s),
+        _ => None,
+    }
+}
+
+/// Whether `copy`, made of `original`'s own streams (and more subtitles), holds all of them, so
+/// it may take its place: by ffprobe's durations, each audio and video stream plays as long as
+/// it did, within [`SLACK`]. The whole file's length says less: a subtitle that goes on after
+/// the picture hides a picture cut short. A length ffprobe can't read (or no ffprobe): nine
+/// tenths of the size at least, as [`whole`].
+fn holds_all(ffprobe: Option<&Path>, copy: &Path, original: &Path) -> bool {
+    let tracks = |file: &Path| -> Option<Vec<f64>> {
+        let streams = probed(ffprobe?, file)?.streams;
+        streams.into_iter().collect::<Option<Vec<f64>>>()
+    };
+    if let (Some(had), Some(has)) = (tracks(original), tracks(copy))
+        && !had.is_empty()
+    {
+        return has.len() == had.len() && had.iter().zip(&has).all(|(a, b)| *b >= a - SLACK);
+    }
+    let size = |file: &Path| std::fs::metadata(file).map_or(0, |m| m.len());
+    size(copy).saturating_mul(10) >= size(original).saturating_mul(9)
 }
 
 /// The codecs of `file`'s audio and video streams, as ffprobe names them (`h264`, `aac_latm`).
@@ -2031,6 +2161,67 @@ fn codecs_of(ffprobe: &Path, file: &Path) -> Option<Vec<String>> {
         .filter_map(|s| s["codec_name"].as_str().map(str::to_owned))
         .collect();
     (!codecs.is_empty()).then_some(codecs)
+}
+
+/// What a file holds, as ffprobe reads its streams (#3527).
+#[derive(Debug, PartialEq, Eq)]
+struct Tracks {
+    /// A video stream that is a picture to play, not a cover (an attached picture).
+    picture: bool,
+    sound: bool,
+}
+
+/// [`Tracks`] of `file`; None when ffprobe can't read it.
+fn tracks_of(ffprobe: &Path, file: &Path) -> Option<Tracks> {
+    let mut cmd = crate::proc::program(ffprobe);
+    cmd.args([
+        "-v",
+        "error",
+        "-show_entries",
+        "stream=codec_type:stream_disposition=attached_pic",
+        "-of",
+        "json",
+    ])
+    .arg(ff_file(file));
+    let out = proc::output(cmd, "ffprobe", Duration::from_secs(60)).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(&out).ok()?;
+    let streams = v["streams"].as_array()?;
+    let kind = |s: &serde_json::Value, k: &str| s["codec_type"].as_str() == Some(k);
+    Some(Tracks {
+        picture: streams.iter().any(|s| {
+            kind(s, "video") && s["disposition"]["attached_pic"].as_i64().unwrap_or(0) == 0
+        }),
+        sound: streams.iter().any(|s| kind(s, "audio")),
+    })
+}
+
+/// Whether `MDMQ`'s quality (`2854 1920x1080`, `140 audio only`) is a video's: yt-dlp's
+/// resolution of the choice gives a width or a height (`1920x1080`, `1080p`), not `audio only`
+/// nor `unknown` (a format nothing is known of promises nothing).
+fn promises_picture(quality: &str) -> bool {
+    let resolution = quality.trim().split_once(' ').map_or("", |(_, r)| r.trim());
+    resolution.contains(|c: char| c.is_ascii_digit()) && !resolution.contains("audio")
+}
+
+/// Why a video's saved file `f` isn't the video chosen (#3527): it holds no picture, though the
+/// quality chosen (`quality`, `MDMQ`'s) is a video's: a stream of sound under a video's name,
+/// its pieces joined and fixed up without a word. None when it holds one, when the choice
+/// promised none, or when ffprobe (MDM's, beside its ffmpeg) can't tell: done as before.
+fn lacks_picture(ffmpeg: Option<&Path>, f: &Path, quality: &str) -> Option<Tracks> {
+    if !promises_picture(quality) {
+        return None;
+    }
+    let probe = ffmpeg.and_then(ffprobe_of)?;
+    let tracks = tracks_of(&probe, f)?;
+    tracing::info!(
+        "A video's saved file, its quality {quality}: {}",
+        match (tracks.picture, tracks.sound) {
+            (true, _) => "a picture in it",
+            (false, true) => "only sound in it, no picture",
+            (false, false) => "neither picture nor sound in it",
+        }
+    );
+    (!tracks.picture).then_some(tracks)
 }
 
 /// How much shorter than the recording an MP4 made of it may play and still hold all of it:
@@ -2533,13 +2724,26 @@ fn info_file() -> PathBuf {
 /// asked for the page (`browser`: its Referer, User-Agent and cookies, `FromBrowser::args`).
 /// Without them (#229) a page that wants a sign-in, YouTube's "confirm you're not a bot", was
 /// refused here although the video window's look-up, which had them, had listed its qualities.
-fn look_up(exe: &Path, url: &str, browser: &[String]) -> Result<(serde_json::Value, bool), String> {
+fn look_up(
+    exe: &Path,
+    url: &str,
+    browser: &[String],
+    progress: Option<&Mutex<Progress>>,
+) -> Result<(serde_json::Value, bool), String> {
     let mut args: Vec<String> = ["-J", "--no-playlist", "--no-warnings"]
         .map(String::from)
         .to_vec();
     args.extend(browser.iter().cloned());
     let out = proc::look_up(exe, &args, url, std::time::Duration::from_secs(90))
         .map_err(|e| e.to_string())?;
+    if out.impersonated
+        && let Some(progress) = progress
+    {
+        note(
+            progress,
+            "The site's bot check (Cloudflare) refused yt-dlp's look-up: looked the page up again impersonating a browser, as yt-dlp suggests".into(),
+        );
+    }
     let info = serde_json::from_slice(&out.json)
         .map_err(|_| "yt-dlp gave no video information".to_owned())?;
     Ok((info, out.without_cookies))
@@ -2684,6 +2888,7 @@ fn supervise(
     let mut relaxed_to: Option<String> = None;
     let mut reroute = true;
     let mut last = String::from("yt-dlp stopped");
+    let mut mended = false;
     let cookies = Cookies::default();
     // An earlier run's recording is never downloaded on to, whatever this run turns out to be.
     if let Err(error) = set_aside_earlier(&ours, progress) {
@@ -2694,6 +2899,7 @@ fn supervise(
         return;
     }
     for _ in 0..5 {
+        let began = Instant::now();
         let page = preloaded.take();
         // Being saved: no run after it, another look-up neither. Before each run, a file of ours
         // yt-dlp left as MPEG-TS is made an MP4 with a check first: neither MDM's engine nor
@@ -2798,6 +3004,20 @@ fn supervise(
                 } else {
                     f
                 };
+                // A video's file holds a picture (#3527): a stream of sound alone under a video's
+                // quality, its pieces joined and fixed up without a word, was said Complete. Not
+                // asked of a sound (chosen alone, converted, given a cover), subtitles or a live
+                // stream's recording (`finished_live` checks it its way).
+                if live.is_none()
+                    && !cover
+                    && !saves_subtitles_only(&ours)
+                    && !ours.iter().any(|a| a == "-x")
+                    && let Some(q) = quality.as_deref()
+                    && let Some(tracks) = lacks_picture(recorder.ffmpeg.as_deref(), &f, q)
+                {
+                    lacks_a_picture(progress, &f, q, &tracks);
+                    return;
+                }
                 done(progress, saved, f, problems, chapter_files);
                 return;
             }
@@ -2830,6 +3050,12 @@ fn supervise(
             }
             Attempt::MergeFailed(error, ids) => {
                 end(child);
+                // MDM's own ffmpeg was broken and is repaired: once more, the streams in place.
+                if mend_ffmpeg(&ours, engine, progress, began, &mut mended) {
+                    progress.lock().unwrap().merging = None;
+                    last = error;
+                    continue;
+                }
                 // The streams stay for Resume (the merge's own unfinished file is gone).
                 let kept = template_of(&ours)
                     .map(|(dir, stem)| kept_parts(&dir, &stem, &ids))
@@ -2899,6 +3125,10 @@ fn supervise(
                 } else if rerouted && !looked_again {
                     looked_again = true;
                     note(progress, format!("{error}; looking the page up again"));
+                } else if (error.contains("ffmpeg") || error.contains("ffprobe"))
+                    && mend_ffmpeg(&ours, engine, progress, began, &mut mended)
+                {
+                    // A sound to convert or a part to cut: once more, MDM's own ffmpeg repaired.
                 } else {
                     last = error;
                     break;
@@ -2913,6 +3143,71 @@ fn supervise(
         p.speed = 0.0;
         p.state = State::Failed(last);
     }
+}
+
+/// A run that began at `began` failed for want of the ffmpeg it was given: when that is MDM's own
+/// and can't start, it is repaired ([`crate::ffmpeg::mend`], #3540). Whether to run again; when it
+/// is still broken, `progress` says why. `mended`: this download had it repaired already; set once
+/// it has (one repair for each failure).
+///
+/// Not for a live stream: another run would record it again, from now on.
+fn mend_ffmpeg(
+    ours: &[String],
+    engine: Option<&ByEngine>,
+    progress: &Mutex<Progress>,
+    began: Instant,
+    mended: &mut bool,
+) -> bool {
+    use crate::ffmpeg::Mended;
+    let (Some(exe), Some(dir)) = (ffmpeg_of(ours), crate::tools_dir()) else {
+        return false;
+    };
+    if progress.lock().unwrap().helper == Some(crate::streams::Helper::Live) {
+        return false;
+    }
+    // Downloaded as Install ffmpeg does: as MDM itself, through the download's proxy, DNS and
+    // network adapter.
+    let net = engine.map(|e| mdm_engine::Options {
+        dns: e.engine.opts.dns.clone(),
+        route: e.engine.opts.route.clone(),
+        ..crate::net(e.engine.opts.proxy.clone())
+    });
+    let rt = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            tracing::warn!("video: ffmpeg can't be repaired: {e}");
+            return false;
+        }
+    };
+    let say = |text: String| note(progress, text);
+    let got = rt.block_on(async {
+        // Stopped meanwhile: the repair is given up (its download goes on where it was next time).
+        let stopped = async {
+            while progress.lock().unwrap().state != State::Stopped {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        };
+        tokio::select! {
+            got = crate::ffmpeg::mend(&dir, &exe, net.as_ref(), began, *mended, &say) => got,
+            () = stopped => Mended::Left,
+        }
+    });
+    let trouble = match got {
+        Mended::Left => return false,
+        Mended::Repaired if !*mended => {
+            *mended = true;
+            return true;
+        }
+        Mended::Repaired | Mended::Again => {
+            FfmpegTrouble::Again(exe.parent().map(Path::to_owned).unwrap_or_default())
+        }
+        Mended::Failed(e) => FfmpegTrouble::NotRepaired(e),
+    };
+    progress.lock().unwrap().ffmpeg = Some(trouble);
+    false
 }
 
 /// The download done, saved as `f` (`problems`: the subtitles that didn't come with it): named
@@ -2957,6 +3252,36 @@ fn done(
             p.downloaded = len;
         }
         p.state = State::Done(f);
+    }
+}
+
+/// The download failed as not the video chosen (#3527): its file `f` holds no picture
+/// (`tracks`), though the quality chosen (`quality`) is a video's. The file stays as it is (what
+/// came may be worth keeping), named for Delete ([`Progress::merge_failed`]), the log saying so.
+fn lacks_a_picture(progress: &Mutex<Progress>, f: &Path, quality: &str, tracks: &Tracks) {
+    let held = if tracks.sound {
+        "only sound"
+    } else {
+        "neither picture nor sound"
+    };
+    note(
+        progress,
+        format!(
+            "{} holds {held}, no picture, though the quality chosen ({quality}) is a video: the download isn't complete. The file stays as it is",
+            name_of(f)
+        ),
+    );
+    tracing::warn!(
+        "A video's saved file holds {held}, though its quality ({quality}) is a video: failed, not complete (#3527)"
+    );
+    let mut p = progress.lock().unwrap();
+    if p.state != State::Stopped {
+        p.speed = 0.0;
+        p.no_picture = Some(quality.to_owned());
+        p.merge_failed = Some(vec![f.to_owned()]);
+        p.state = State::Failed(format!(
+            "The saved file holds {held}, no picture, though the quality chosen ({quality}) is a video"
+        ));
     }
 }
 
@@ -3482,6 +3807,62 @@ fn saved_by_name(ours: &[String]) -> Option<PathBuf> {
         .max_by_key(|p| std::fs::metadata(p).and_then(|m| m.modified()).ok())
 }
 
+/// The formats yt-dlp chose and left apart instead of joining them (#3540): it said it wouldn't
+/// merge them (it couldn't start the ffmpeg it was given, or found none), or the chosen formats'
+/// files (`quality`, `MDMQ`'s `137+140`) lie in the folder apart (`<stem>.f<id>.<ext>`). None
+/// when it chose one stream or joined them.
+fn left_apart(warnings: &[String], ours: &[String], quality: Option<&str>) -> Option<Vec<String>> {
+    let ids = chosen_ids(quality);
+    let said = warnings.iter().any(|w| w.contains("won't be merged"));
+    let (dir, stem) = template_of(ours)?;
+    let apart = ids.len() > 1
+        && ids.iter().all(|id| {
+            let prefix = format!("{stem}.f{id}.").to_lowercase();
+            std::fs::read_dir(&dir).is_ok_and(|rd| {
+                rd.filter_map(Result::ok).any(|e| {
+                    e.file_name()
+                        .to_string_lossy()
+                        .to_lowercase()
+                        .strip_prefix(prefix.as_str())
+                        .is_some_and(|ext| MEDIA.contains(&ext))
+                })
+            })
+        });
+    (said || apart).then_some(ids)
+}
+
+/// The format ids yt-dlp chose, from what it printed (`MDMQ`'s `137+140 1920x1080`).
+fn chosen_ids(quality: Option<&str>) -> Vec<String> {
+    quality
+        .and_then(|q| q.split_whitespace().next())
+        .map(|ids| ids.split('+').map(str::to_owned).collect())
+        .unwrap_or_default()
+}
+
+/// The ffmpeg MDM named to yt-dlp (`--ffmpeg-location`).
+fn ffmpeg_of(ours: &[String]) -> Option<PathBuf> {
+    ours.iter()
+        .position(|a| a == "--ffmpeg-location")
+        .and_then(|i| ours.get(i + 1))
+        .map(PathBuf::from)
+}
+
+/// Why yt-dlp couldn't use `ffmpeg` (#3540), asked of it again (`-version`, as yt-dlp asks):
+/// none named, not there, the system's reason it can't be started, or how it ended at once.
+fn unusable_ffmpeg(ffmpeg: Option<&Path>) -> String {
+    let Some(ffmpeg) = ffmpeg else {
+        return "none was found to join the picture and the sound".into();
+    };
+    let shown = ffmpeg.display();
+    if !ffmpeg.is_file() {
+        return format!("{shown} isn't there");
+    }
+    match proc::starts(ffmpeg, "-version", Duration::from_secs(20)) {
+        Ok(()) => format!("{shown} starts, but yt-dlp didn't take it"),
+        Err(why) => format!("{shown} can't be started: {why}"),
+    }
+}
+
 /// What a failed merge left in `dir` for `<stem>.%(ext)s`: what [`own_files`] tells (unfinished
 /// files, streams named by a numbered or `hls-` id), and each stream of format `ids` by its name,
 /// `<stem>.f<id>.<ext>`, however yt-dlp named it (`Talk.faud-English.mp4`, an HLS sound's).
@@ -3638,6 +4019,8 @@ fn attempt(
 ) -> Attempt {
     let failed = |error: String, rerouted: bool| Attempt::Failed { error, rerouted };
     cookies.droppable.set(false);
+    // Each run reads its page first (or waits for the look-up it was chosen from).
+    progress.lock().unwrap().starting = false;
     let page = match preloaded.and_then(|p| preloaded_page(p, progress)) {
         Some(page) => {
             tracing::info!("a video download starts from the look-up it was chosen from");
@@ -3650,10 +4033,12 @@ fn attempt(
         }
         // Stopped while waiting for it: nothing more to do.
         None if progress.lock().unwrap().state == State::Stopped => return Attempt::Stopped,
-        None => look_up(exe, url, &cookies.args(browser)),
+        None => look_up(exe, url, &cookies.args(browser), Some(progress)),
     };
     let mut info = match page {
         Ok((v, without_cookies)) => {
+            // From here to the first byte: the formats chosen, the first connection made.
+            progress.lock().unwrap().starting = true;
             // The look-up worked only without them (#352, #686). On YouTube, so does the rest of
             // this video's download: the streams it gave are a visitor's.
             if without_cookies && !cookies.without.get() {
@@ -3848,6 +4233,19 @@ fn attempt(
         (Ok(s), _) if s.success() && saved_by_name(ours).is_some() => {
             saved_by_name(ours).expect("just found")
         }
+        // Its streams left apart (#3540, #3212 before it): yt-dlp couldn't start the ffmpeg it
+        // was given (a library of it missing or blocked) or found none, so it only warned, ended
+        // well and named the joined file it never made; "said it saved the file, but it isn't
+        // there", every time again. A merge that failed: the streams stay for Resume, and why
+        // ffmpeg couldn't join them is said.
+        (Ok(s), _)
+            if s.success()
+                && let Some(ids) = left_apart(&ran.warnings, ours, quality.as_deref()) =>
+        {
+            let why = unusable_ffmpeg(ffmpeg_of(ours).as_deref());
+            tracing::warn!("video: yt-dlp left the streams apart: {why}");
+            return Attempt::MergeFailed(format!("yt-dlp couldn't use ffmpeg: {why}"), ids);
+        }
         (Ok(s), Some(_)) if s.success() => {
             return failed(
                 "yt-dlp said it saved the file, but it isn't there".into(),
@@ -3861,13 +4259,7 @@ fn attempt(
         // was done): what ffmpeg left half written goes.
         _ if let Some(temp) = &ran.merging => {
             let _ = std::fs::remove_file(temp);
-            let ids = ran
-                .quality
-                .as_deref()
-                .and_then(|q| q.split_whitespace().next())
-                .map(|ids| ids.split('+').map(str::to_owned).collect())
-                .unwrap_or_default();
-            return Attempt::MergeFailed(ran.failure, ids);
+            return Attempt::MergeFailed(ran.failure, chosen_ids(ran.quality.as_deref()));
         }
         // The engine's one stream, joined whole, that yt-dlp's fix-up couldn't make an MP4:
         // one of its streams can't go into an MP4 as it is (AAC in LATM, as DVB carries it).
@@ -4444,7 +4836,7 @@ fn relink(
     reroute: bool,
     id: &str,
 ) -> Result<serde_json::Value, String> {
-    let (mut info, _) = look_up(exe, url, browser)?;
+    let (mut info, _) = look_up(exe, url, browser, None)?;
     moved(&mut info, dead, reroute);
     let file = info_file();
     std::fs::write(&file, info.to_string())
@@ -4768,12 +5160,14 @@ impl VideoJob {
         retry_base.extend(theirs.iter().cloned());
         ours.extend(theirs.iter().cloned());
         choose.extend(theirs.iter().cloned());
-        if let Some(dir) = ffmpeg.and_then(Path::parent) {
-            // The file the video goes into (#2667): an MP4, or an MKV that copies every stream
-            // as it is; a sound alone and the subtitles alone keep their own.
+        if let Some(program) = ffmpeg {
+            // The program itself, not its folder (#3540): in a folder yt-dlp looks only for
+            // `ffmpeg(.exe)`, and one the person chose under another name was never found, the
+            // streams left apart. The file the video goes into (#2667): an MP4, or an MKV that
+            // copies every stream as it is; a sound alone and the subtitles alone keep their own.
             let mut merge = vec![
                 "--ffmpeg-location".to_owned(),
-                dir.to_string_lossy().into_owned(),
+                program.to_string_lossy().into_owned(),
             ];
             let video = !converted && !subs_only && !crate::resolve::sound_only(selector, "");
             merge.extend(container_args(container, video));
@@ -4781,7 +5175,7 @@ impl VideoJob {
             choose.extend(merge);
             retry_base.extend([
                 "--ffmpeg-location".into(),
-                dir.to_string_lossy().into_owned(),
+                program.to_string_lossy().into_owned(),
             ]);
         }
         // With the engine, every HLS stream is yt-dlp's hlsnative's (`--hls-prefer-native`): the
@@ -4834,9 +5228,12 @@ impl VideoJob {
             helper: None,
             merging: None,
             merge_failed: None,
+            no_picture: None,
+            ffmpeg: None,
             chapter_files: Vec::new(),
             recorded: 0,
             recording: false,
+            starting: false,
         }));
         let recorder = Arc::new(Recorder {
             saving: std::sync::atomic::AtomicBool::new(false),
@@ -5037,6 +5434,51 @@ impl VideoJob {
 mod tests {
     use super::*;
 
+    /// #3540: streams yt-dlp left apart are told by its warning or by their files in the folder
+    /// (any case, a media extension only); one stream, or streams joined, are not; the ffmpeg
+    /// MDM named is read back from its arguments.
+    #[test]
+    fn streams_left_apart_are_told() {
+        let dir = tempfile::tempdir().unwrap();
+        let ours: Vec<String> = [
+            "--ffmpeg-location",
+            "C:/x/ffmpeg-9.1.exe",
+            "-o",
+            &format!("{}/Talk.%(ext)s", dir.path().display()),
+        ]
+        .map(str::to_owned)
+        .to_vec();
+        let warned = [
+            "You have requested merging of multiple formats but ffmpeg is not installed. \
+                       The formats won't be merged"
+                .to_owned(),
+        ];
+        let q = Some("137+140 1920x1080");
+        assert_eq!(chosen_ids(q), ["137", "140"]);
+        assert_eq!(chosen_ids(None), Vec::<String>::new());
+        assert_eq!(ffmpeg_of(&ours), Some(PathBuf::from("C:/x/ffmpeg-9.1.exe")));
+        assert_eq!(
+            left_apart(&[], &ours, q),
+            None,
+            "nothing in the folder, nothing said"
+        );
+        assert_eq!(left_apart(&warned, &ours, q).unwrap(), ["137", "140"]);
+        std::fs::write(dir.path().join("Talk.f137.mp4"), b"v").unwrap();
+        std::fs::write(dir.path().join("Talk.f140.part"), b"a").unwrap();
+        assert_eq!(
+            left_apart(&[], &ours, q),
+            None,
+            "one stream unfinished: not left apart"
+        );
+        std::fs::write(dir.path().join("talk.F140.M4A"), b"a").unwrap();
+        assert_eq!(left_apart(&[], &ours, q).unwrap(), ["137", "140"]);
+        assert_eq!(
+            left_apart(&[], &ours, Some("18 640x360")),
+            None,
+            "one stream"
+        );
+    }
+
     /// #2667: an MKV video is merged into one and a single file moved into one; a sound alone
     /// or the subtitles alone keep their files (an MP4 merge, as before); a saved list without
     /// the field reads as MP4.
@@ -5085,9 +5527,12 @@ mod tests {
             helper: None,
             merging: None,
             merge_failed: None,
+            no_picture: None,
+            ffmpeg: None,
             chapter_files: Vec::new(),
             recorded: 0,
             recording: false,
+            starting: false,
         };
         assert_eq!(preview_of(&p), Err(NoPreview::NotYet), "the page is read");
         let growing = |bytes, container| View {
@@ -5140,12 +5585,18 @@ mod tests {
             helper: None,
             merging: None,
             merge_failed: None,
+            no_picture: None,
+            ffmpeg: None,
             chapter_files: Vec::new(),
             recorded: 0,
             recording: false,
+            starting: false,
         };
         // Its size known from the look-up, not a byte yet: the page is still being read.
         assert_eq!(p.stage(), Stage::GettingVideo);
+        // The page in hand: the formats are chosen, the first connection made.
+        p.starting = true;
+        assert_eq!(p.stage(), Stage::Starting);
         p.downloaded = 10;
         assert_eq!(p.stage(), Stage::Downloading);
         p.downloaded = 1000;
@@ -5455,9 +5906,12 @@ mod tests {
             helper: None,
             merging: None,
             merge_failed: None,
+            no_picture: None,
+            ffmpeg: None,
             chapter_files: Vec::new(),
             recorded: 0,
             recording: false,
+            starting: false,
         };
         // `MDMQ …` as yt-dlp prints it before it downloads; every other line is an `MDMP` one's.
         lines
@@ -5989,7 +6443,7 @@ mod tests {
         let progress = Mutex::new(Progress::default());
         assert!(mux_sidecars(
             &video,
-            &[(converted.clone(), "tr".into())],
+            &[(converted.clone(), "tr".into(), "Turkish".into())],
             Some(&ffmpeg),
             &progress
         ));
@@ -6005,7 +6459,14 @@ mod tests {
         );
         assert_eq!(std::fs::read(&theirs).unwrap(), b"THEIRS");
         let mux_log = std::fs::read_to_string(&log).unwrap();
-        for flag in ["-map", "mov_text", "-metadata:s:s:2", "language=tr"] {
+        for flag in [
+            "-map",
+            "mov_text",
+            "-metadata:s:s:2",
+            "language=tur",
+            "title=Turkish",
+            "handler_name=Turkish",
+        ] {
             assert!(mux_log.contains(flag), "missing {flag} in:\n{mux_log}");
         }
         assert!(
@@ -6026,7 +6487,7 @@ mod tests {
         std::fs::write(&extra_sub, b"1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
         assert!(!mux_sidecars(
             &big_video,
-            &[(extra_sub.clone(), "en".into())],
+            &[(extra_sub.clone(), "en".into(), "English".into())],
             Some(&ffmpeg),
             &progress
         ));
@@ -7278,10 +7739,238 @@ mod tests {
         assert_eq!(frames, "200");
     }
 
+    #[test]
+    fn an_mkvs_stream_length_is_read_from_its_tag() {
+        assert_eq!(clock("00:01:02.500000000"), Some(62.5));
+        assert_eq!(clock("01:00:00"), Some(3600.0));
+        assert_eq!(clock("62.5"), None);
+        assert_eq!(clock("00:xx:01"), None);
+    }
+
+    /// Each subtitle track of `file` as ffprobe reads it: its language, and its name (MP4's
+    /// handler, MKV's title).
+    fn subtitle_names(probe: &Path, file: &Path) -> Vec<(String, String)> {
+        let out = std::process::Command::new(probe)
+            .args(["-v", "error", "-select_streams", "s", "-show_entries"])
+            .args(["stream_tags=language,title,handler_name", "-of", "json"])
+            .arg(file)
+            .output()
+            .unwrap();
+        let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let text = |t: &serde_json::Value| t.as_str().unwrap_or("-").to_owned();
+        let mp4 = file.extension().is_some_and(|e| e == "mp4");
+        v["streams"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let t = &s["tags"];
+                let name = if mp4 { &t["handler_name"] } else { &t["title"] };
+                (text(&t["language"]), text(name))
+            })
+            .collect()
+    }
+
+    /// Real ffmpeg (see [`ffmpeg_made`]): subtitles put into an MP4 and an MKV that have a
+    /// subtitle track already. That one keeps its name and language, the new ones carry theirs,
+    /// the picture and the sound stay whole.
+    #[test]
+    #[ignore]
+    fn real_subtitles_put_in_keep_their_names() {
+        let (ffmpeg, probe) = real_ffmpeg();
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let srt = |name: &str| {
+            let p = d.join(name);
+            std::fs::write(&p, b"1\n00:00:01,000 --> 00:00:02,000\nHi\n").unwrap();
+            p
+        };
+        let first = srt("first.srt");
+        for (ext, codec) in [("mp4", "mov_text"), ("mkv", "srt")] {
+            let video = d.join(format!("Talk.{ext}"));
+            let mut args = PICTURE.to_vec();
+            args.extend(SOUND);
+            args.extend(["-i", first.to_str().unwrap(), "-map", "0", "-map", "1"]);
+            args.extend(["-map", "2", "-c:s", codec]);
+            args.extend(["-metadata:s:s:0", "language=fra"]);
+            args.extend(["-metadata:s:s:0", "title=French"]);
+            args.extend(["-metadata:s:s:0", "handler_name=French"]);
+            ffmpeg_made(&ffmpeg, &args, &video);
+            let before = std::fs::metadata(&video).unwrap().len();
+            let had = probed(&probe, &video).unwrap().streams;
+            let new = [
+                (srt("a.srt"), "pt-BR", "Portuguese (Brazil)"),
+                (srt("b.srt"), "zh-Hans", "Chinese (Simplified)"),
+                (srt("c.srt"), "tr", "Turkish"),
+            ]
+            .map(|(p, code, name)| (p, code.to_owned(), name.to_owned()));
+            let progress = Mutex::new(Progress::default());
+            assert!(
+                mux_sidecars(&video, &new, Some(&ffmpeg), &progress),
+                "{ext}: {:?}",
+                log(&progress)
+            );
+            let names = subtitle_names(&probe, &video);
+            let has = probed(&probe, &video).unwrap().streams;
+            println!(
+                "{ext}: {before} -> {} bytes, streams {had:?} -> {has:?}, subtitles {names:?}",
+                std::fs::metadata(&video).unwrap().len()
+            );
+            let codes = ["fra", "por", "zho", "tur"];
+            let titles = [
+                "French",
+                "Portuguese (Brazil)",
+                "Chinese (Simplified)",
+                "Turkish",
+            ];
+            let wanted: Vec<(String, String)> = codes
+                .iter()
+                .zip(titles)
+                .map(|(c, t)| ((*c).to_owned(), t.to_owned()))
+                .collect();
+            assert_eq!(names, wanted, "{ext}");
+        }
+    }
+
+    /// Real ffmpeg: a copy that lost the end of its picture isn't taken for the whole, though a
+    /// long subtitle makes it play as long as before, and though it lost less than a fifth of
+    /// its bytes; the same streams copied whole are.
+    #[test]
+    #[ignore]
+    fn real_a_copy_cut_short_never_takes_the_videos_place() {
+        let (ffmpeg, probe) = real_ffmpeg();
+        let dir = tempfile::tempdir().unwrap();
+        let d = dir.path();
+        let long = d.join("long.srt");
+        std::fs::write(&long, b"1\n00:00:01,000 --> 00:01:00,000\nHi\n").unwrap();
+        for (ext, codec) in [("mp4", "mov_text"), ("mkv", "srt")] {
+            let video = d.join(format!("Talk.{ext}"));
+            let mut args = PICTURE.to_vec();
+            args.extend(SOUND);
+            ffmpeg_made(&ffmpeg, &args, &video);
+            for (seconds, all) in [("60", true), ("54", false)] {
+                let copy = d.join(format!("copy-{seconds}.{ext}"));
+                let from = ["-t", seconds, "-i", video.to_str().unwrap()];
+                let mut args = from.to_vec();
+                args.extend(["-i", long.to_str().unwrap(), "-map", "0", "-map", "1"]);
+                args.extend(["-c", "copy", "-c:s", codec]);
+                ffmpeg_made(&ffmpeg, &args, &copy);
+                let size = |p: &Path| std::fs::metadata(p).unwrap().len();
+                let made = probed(&probe, &copy).unwrap();
+                println!(
+                    "{ext}, {seconds} s: {} of {} bytes, plays {:.1} s, streams {:?}",
+                    size(&copy),
+                    size(&video),
+                    made.plays,
+                    made.streams
+                );
+                assert_eq!(
+                    holds_all(Some(&probe), &copy, &video),
+                    all,
+                    "{ext} {seconds}"
+                );
+            }
+        }
+    }
+
     fn real_ffmpeg() -> (PathBuf, PathBuf) {
         let ffmpeg = PathBuf::from(std::env::var("MDM_LIVE_FFMPEG").expect("MDM_LIVE_FFMPEG"));
         let probe = ffprobe_of(&ffmpeg).expect("ffprobe beside ffmpeg");
         (ffmpeg, probe)
+    }
+
+    /// #3527: a quality promises a picture by the resolution yt-dlp gives it; a sound's, an
+    /// unknown one's or none promises none.
+    #[test]
+    fn a_quality_with_a_resolution_promises_a_picture() {
+        for q in [
+            "2854 1920x1080",
+            "137+140 1920x1080",
+            "hls-5000 1080p",
+            "18 ?x360",
+        ] {
+            assert!(promises_picture(q), "{q}");
+        }
+        for q in [
+            "140 audio only",
+            "251 audio only",
+            "0 unknown",
+            "18 NA",
+            "18",
+            "",
+        ] {
+            assert!(!promises_picture(q), "{q}");
+        }
+    }
+
+    /// Real ffmpeg (see [`ffmpeg_made`], #3527): ffprobe tells a picture from a sound alone, in
+    /// an MP4 and in MPEG-TS as HLS pieces are joined; a sound's cover (an attached picture) is
+    /// no picture; and a file of sound under a video's quality is caught, a video's isn't.
+    #[test]
+    #[ignore]
+    fn real_tracks_tell_a_picture_from_a_sound() {
+        let (ffmpeg, probe) = real_ffmpeg();
+        let dir = tempfile::tempdir().unwrap();
+        let made = |name: &str, args: &[&str]| {
+            let f = dir.path().join(name);
+            ffmpeg_made(&ffmpeg, args, &f);
+            f
+        };
+        let picture = [
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=3:size=160x120:rate=10",
+        ];
+        let sound = ["-f", "lavfi", "-i", "sine=duration=3:sample_rate=22050"];
+        let both: Vec<&str> = [&picture[..], &sound[..]].concat();
+        let video = made(
+            "video.mp4",
+            &[&both[..], &["-c:v", "mpeg4", "-c:a", "aac"]].concat(),
+        );
+        let ts = made(
+            "joined.ts",
+            &[&both[..], &["-c:v", "mpeg2video", "-c:a", "mp2"]].concat(),
+        );
+        let alone = made("sound.mp4", &[&sound[..], &["-c:a", "aac"]].concat());
+        let cover_pic = made(
+            "cover.png",
+            &["-f", "lavfi", "-i", "color=c=red:s=64x64", "-frames:v", "1"],
+        );
+        let cover_pic = cover_pic.to_string_lossy().into_owned();
+        let covered = made(
+            "covered.m4a",
+            &[
+                &sound[..],
+                &[
+                    "-i", &cover_pic, "-map", "0", "-map", "1", "-c:a", "aac", "-c:v", "png",
+                ],
+                &["-disposition:v", "attached_pic"],
+            ]
+            .concat(),
+        );
+        let tracks = |f: &Path| tracks_of(&probe, f).expect("ffprobe reads it");
+        let (yes, sound_only) = (
+            Tracks {
+                picture: true,
+                sound: true,
+            },
+            Tracks {
+                picture: false,
+                sound: true,
+            },
+        );
+        assert_eq!(tracks(&video), yes);
+        assert_eq!(tracks(&ts), yes);
+        assert_eq!(tracks(&alone), sound_only);
+        assert_eq!(tracks(&covered), sound_only, "a cover is no picture");
+        let q = "2854 1920x1080";
+        assert_eq!(lacks_picture(Some(&ffmpeg), &alone, q), Some(sound_only));
+        assert_eq!(lacks_picture(Some(&ffmpeg), &video, q), None);
+        assert_eq!(lacks_picture(Some(&ffmpeg), &ts, q), None);
+        assert_eq!(lacks_picture(Some(&ffmpeg), &alone, "140 audio only"), None);
+        assert_eq!(tracks_of(&probe, &dir.path().join("none.mp4")), None);
+        println!("real_tracks: a picture told from a sound, a cover no picture");
     }
 
     /// Real ffmpeg (see [`ffmpeg_made`]): a live stream's recording, a minute of MPEG-TS (video and

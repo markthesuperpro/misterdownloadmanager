@@ -140,7 +140,8 @@ pub fn installed(dir: &Path) -> Option<Installed> {
     let own = chosen::chosen(dir, chosen::Helper::GalleryDl)
         .filter(|mine| !too_old(&mine.version))
         .or_else(|| own(dir));
-    own.or_else(|| crate::system::installed("gallery-dl"))
+    // The system's only where MDM has no build of its own here (#2731).
+    own.or_else(|| crate::system::without_own("gallery-dl", asset().is_some()))
 }
 
 /// The person's own gallery-dl when it is too old for MDM, so passed over.
@@ -149,9 +150,7 @@ pub fn chosen_too_old(dir: &Path) -> Option<Installed> {
 }
 
 fn own(dir: &Path) -> Option<Installed> {
-    let text = std::fs::read(dir.join("gallery-dl").join("current.json")).ok()?;
-    let i: Installed = serde_json::from_slice(&text).ok()?;
-    i.exe.is_file().then_some(i)
+    crate::autoupdate::current_in(&dir.join("gallery-dl"))
 }
 
 #[derive(Deserialize)]
@@ -525,8 +524,11 @@ impl Default for Progress {
             helper: None,
             merging: None,
             merge_failed: None,
+            no_picture: None,
+            ffmpeg: None,
             recorded: 0,
             recording: false,
+            starting: false,
         }
     }
 }

@@ -597,6 +597,27 @@ impl mdm_app::android::Host for JavaHost {
             .map(|_| ())
     }
 
+    fn doc(&self, op: &str, path: &str, arg: Option<&str>) -> Result<Option<String>, String> {
+        self.call("doc", [Some(op), Some(path), arg, None])
+    }
+
+    fn doc_file(&self, op: &str, path: &str, write: bool) -> Result<Option<std::fs::File>, String> {
+        let mode = if write { "rw" } else { "r" };
+        let Some(fd) = self.call("doc", [Some(op), Some(path), Some(mode), None])? else {
+            return Ok(None);
+        };
+        let fd: std::os::fd::RawFd = fd
+            .parse()
+            .ok()
+            .filter(|fd| *fd >= 0)
+            .ok_or_else(|| format!("not a file descriptor: {fd}"))?;
+        // SAFETY: Docs.kt detached this descriptor from its ParcelFileDescriptor for us
+        // (`detachFd`): it is open, and nothing else owns or closes it.
+        Ok(Some(unsafe {
+            <std::fs::File as std::os::fd::FromRawFd>::from_raw_fd(fd)
+        }))
+    }
+
     fn restart(&self) {
         if let Err(e) = self.call("restart", [None; 4]) {
             log::warn!("starting the app again: {e}");
@@ -695,6 +716,22 @@ pub extern "system" fn Java_com_misterdownloadmanager_android_MainActivity_nativ
     env.with_env(|env| -> jni::errors::Result<()> {
         let text = text.try_to_string(env)?;
         mdm_app::android::links_given(&text);
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>()
+}
+
+/// `MainActivity.nativeHanded(json)`: a download another app handed over, with what came with it
+/// ([`mdm_app::android::handed`]).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_misterdownloadmanager_android_MainActivity_nativeHanded<'local>(
+    mut env: jni::EnvUnowned<'local>,
+    _this: JObject<'local>,
+    json: JString<'local>,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        let json = json.try_to_string(env)?;
+        mdm_app::android::handed::given(&json);
         Ok(())
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>()

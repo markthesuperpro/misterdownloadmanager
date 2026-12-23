@@ -8,9 +8,13 @@ pub const UNPACKED_ID: &str = "oogbclbbninliongijffeeggalppliok";
 /// (tools/extension/pack.ps1 leaves the manifest's key out of the store's copy). [`store_id`] is
 /// `None` while this is not a valid ID (a placeholder), and then nothing names it.
 pub const STORE_ID: &str = "ejoleppdfgjdndddcjoehopknmlglojp";
-/// Its IDs in Microsoft Edge Add-ons and Opera add-ons, which give their own; placeholders until
-/// listed there, never served then (`valid_id`).
-pub const OTHER_STORE_IDS: [&str; 2] = ["EDGE_ADDONS_ID_PENDING", "OPERA_ADDONS_ID_PENDING"];
+/// Its ID in Microsoft Edge Add-ons, which gives its own (the CRX ID Partner Center shows for the
+/// listing). Served beside [`STORE_ID`] so Edge's copy reaches the host; the store MDM links to
+/// and offers stays the Chrome Web Store.
+pub const EDGE_STORE_ID: &str = "hboeebimpjfagammfmiepdadlgmoddag";
+/// The IDs of the other stores, which give their own: Microsoft Edge Add-ons' and Opera add-ons'
+/// (a placeholder until listed there, never served then: `valid_id`).
+pub const OTHER_STORE_IDS: [&str; 2] = [EDGE_STORE_ID, "OPERA_ADDONS_ID_PENDING"];
 /// The Firefox add-on's page on addons.mozilla.org (listed: Firefox installs and updates it from
 /// there).
 pub const FIREFOX_PAGE: &str = "https://addons.mozilla.org/firefox/addon/mister-download-manager/";
@@ -61,6 +65,11 @@ pub const GUIDE_DOC: &str = "guide-catch-browser-downloads.md";
 pub fn help_doc(why: &str) -> String {
     format!("browser-help.md#{why}")
 }
+
+/// The app's own question to the native host (#3620: does it start and answer?), as JSON. A bare
+/// string is no message of the extension's, so every version of the host answers that it can't
+/// read it, and does nothing else: no browser is noted, no app started.
+pub const HOST_CHECK: &str = "\"mdm-check\"";
 
 /// Marks the data folder once a browser has started the host for the extension.
 const SEEN: &str = "extension-seen";
@@ -125,15 +134,17 @@ mod tests {
         assert_eq!(store_page().is_some(), store_id().is_some());
     }
 
-    /// The store's copy and the app folder's (unpacked) both reach the host: the manifests'
-    /// allowed_origins and the host's own caller check are this list.
+    /// The stores' copies (Chrome Web Store, Edge Add-ons) and the app folder's (unpacked) all
+    /// reach the host: the manifests' allowed_origins and the host's own caller check are this
+    /// list. The store page stays the Chrome Web Store's.
     #[test]
     fn store_and_unpacked_both_served() {
         assert_eq!(STORE_ID, "ejoleppdfgjdndddcjoehopknmlglojp");
         assert_eq!(UNPACKED_ID, "oogbclbbninliongijffeeggalppliok");
+        assert_eq!(EDGE_STORE_ID, "hboeebimpjfagammfmiepdadlgmoddag");
         let ids = chromium_ids();
         assert!(
-            ids.contains(&UNPACKED_ID) && ids.contains(&STORE_ID),
+            ids.contains(&UNPACKED_ID) && ids.contains(&STORE_ID) && ids.contains(&EDGE_STORE_ID),
             "{ids:?}"
         );
         assert_eq!(

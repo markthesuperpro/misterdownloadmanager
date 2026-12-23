@@ -10,9 +10,8 @@ re-run after new texts costs cents. Every row the model wrote gets a `#, machine
 for native review (delete the line once a native speaker approved the row). A row without that
 line is a person's work: it is never sent again (not by --redo, not when a check flags it; the
 flag is printed for the person to decide), and tools/i18n/reviewed_guard.py fails CI when a pull
-request changes or drops one. A `#, fuzzy` line (a person's row marked "Needs editing" on Weblate,
-tools/i18n/po.py) is a person's work too: kept as it is, flag and all. After writing, the
-catalogs' PO files for Weblate (i18n/po/) are written again.
+request changes or drops one. A `#, fuzzy` line (a person's row to look at again) is a person's
+work too: kept as it is, flag and all.
 
 The key: OPENROUTER_API_KEY, else %USERPROFILE%\\.mdm-dev\\openrouter.key (never in the repo).
 Requests run in parallel (--workers); a 429 or 5xx backs off and retries. Spending stops at
@@ -38,11 +37,9 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
-from babel import Locale
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import catalog  # noqa: E402
 import lingo  # noqa: E402
-import po  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 I18N = ROOT / "i18n"
@@ -291,6 +288,9 @@ def plural_forms(code):
         tag = "pt_PT"
     else:
         tag = language
+    # Only the app's plural rows need babel: the website's tools (translate_site.py, its tests,
+    # complete_check.py) import this module without it.
+    from babel import Locale  # noqa: PLC0415
     try:
         rule = Locale.parse(tag).plural_form
     except Exception:
@@ -337,8 +337,8 @@ def check(code, source, translation):
         return "end with '…' exactly when the English does"
     if "…" in translation and "…" not in source:
         return "use three periods '...', not '…'"
-    # Some scripts write their own colon: full-width (CJK), Khmer ៖, Ethiopic ፥ ፦.
-    if source.endswith(":") and not re.search(r"[:：៖፥፦]$", bare):
+    # Some scripts write their own colon: full-width (CJK), Khmer ៖, Ethiopic ፥ ፦, Armenian ՝.
+    if source.endswith(":") and not re.search(r"[:：៖፥፦՝]$", bare):
         return "keep the trailing ':'"
     # Hard-wrapped English paragraphs are re-wrapped by winui::paragraph, so a translation may
     # join their lines; it must not break a one-line text.
@@ -371,7 +371,7 @@ def check(code, source, translation):
 LATIN = re.compile(r"\b(Ctrl|Shift|Alt|Enter|Esc|Delete|Del|Home|End|Page Up|Page Down|Tab|Space|Up|Down|Left|Right|"
                    r"Insert|Ins|F\d{1,2}|https?|ftp|Web|KB|MB|GB|TB|KBytes|MBytes|GBytes|KB/s|MB/s|"
                    # Loanwords many scripts keep in Latin letters (Greek, Chinese software).
-                   r"Torrents?|Trackers?|Email|[Bb]ytes?|bit|fps|Proxy)\b")
+                   r"Torrents?|Trackers?|Email|[Bb]ytes?|[KMGT]?bit|fps|Proxy)\b")
 
 
 def latin_words(source):
@@ -391,8 +391,11 @@ def only_names(source):
     return not re.search(r"\w", text)
 
 
-def clean(code, translation):
-    """Fix what is mechanical instead of asking the model again: Arabic-script tashkeel."""
+def clean(code, translation, source=""):
+    """Fix what is mechanical instead of asking the model again: Arabic-script tashkeel, and a
+    closing "…" where the English ends in three periods (the catalogs write them as "...")."""
+    if isinstance(translation, str) and source.endswith("...") and translation.endswith("…"):
+        translation = translation[:-1] + "..."
     if SCRIPT.get(code) == "ARABIC" and isinstance(translation, str):
         return TASHKEEL.sub("", translation)
     if SCRIPT.get(code) == "ARABIC" and isinstance(translation, list):
@@ -572,7 +575,7 @@ def translate_batch(key, model, review_model, lang, forms, rows, batch, spend, p
     out = call(key, model, system_prompt(lang, forms), payload, spend)
     done, retry = {}, {}
     for i in batch:
-        t = clean(code, unhide(out.get(str(i))))
+        t = clean(code, unhide(out.get(str(i))), rows[i]["source"])
         why = check_row(code, rows[i], t, forms)
         if why:
             retry[i] = why
@@ -612,7 +615,7 @@ def review_drafts(key, review_model, lang, forms, rows, drafts, spend, pairs):
     out = dict(drafts)
     proposed = {}
     for i in drafts:
-        t = clean(code, unhide(fixed.get(str(i))))
+        t = clean(code, unhide(fixed.get(str(i))), rows[i]["source"])
         if t is not None and t != drafts[i] and not check_row(code, rows[i], t, forms):
             proposed[i] = t
     if proposed and ARBITER_MODEL:
@@ -634,10 +637,10 @@ def review_drafts(key, review_model, lang, forms, rows, drafts, spend, pairs):
 
 
 def write_catalog(lang, rows, done, machine):
-    # A person's row flagged for another look (`#, fuzzy`: "Needs editing" on Weblate) keeps its
-    # flag while its text is the person's.
+    # A person's row flagged for another look (`#, fuzzy`) keeps its flag while its
+    # text is the person's.
     path = I18N / f"{lang['code']}.tsv"
-    old = po.Catalog(path.read_text(encoding="utf-8")).rows if path.exists() else {}
+    old = catalog.Catalog(path.read_text(encoding="utf-8")).rows if path.exists() else {}
     flagged = {k: r["text"] for k, r in old.items() if r["flag"] == "fuzzy"}
     lines = [
         f"# Mister Download Manager in {lang['english']} ({lang['native']}): tools/i18n/translate.py",
@@ -812,8 +815,6 @@ def main():
                                      "failed": {rows[i]["source"]: why for i, why in st["failed"].items()}}
         print(f"{code}: {len(st['done'])} rows, {missing} missing"
               + (f", {st['changed']} changed by the review" if args.rereview else ""))
-    # Weblate's copy of the catalogs written (i18n/po/<code>.po; CI checks it's current).
-    po.export(set(state))
     stamp = time.strftime("%Y%m%d-%H%M%S")
     (LOG / f"translate-{stamp}.json").write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"${spend.cost:.4f} over {spend.requests} requests, {spend.tokens_in:,} in / {spend.tokens_out:,} out, "
