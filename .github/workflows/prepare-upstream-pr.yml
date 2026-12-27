@@ -117,6 +117,19 @@ jobs:
             echo "Preserved fork README.md."
           fi
 
+          # Resolve the allowlist conflict with upstream's current entries.
+          # The fork's existing exceptions are also present upstream; retain the new header-text
+          # exceptions, but omit the CLAUDE.md exception because that file is excluded above.
+          if git ls-files -u -- tools/ci/lint_allowlist.txt | grep -q .; then
+            git checkout --theirs -- tools/ci/lint_allowlist.txt
+            sed -i \
+              -e '/^private-path | CLAUDE\\.md | /d' \
+              -e '/^# private-path$/d' \
+              tools/ci/lint_allowlist.txt
+            git add tools/ci/lint_allowlist.txt
+            echo "Applied upstream lint allowlist without the excluded CLAUDE.md exception."
+          fi
+
           # Upstream's newer screenshot script adds the update-flow tests and fixes app teardown.
           # The shared device.sh is identical in both repositories and bounds every adb call, so
           # take the reviewed upstream script rather than dropping those tests or duplicating timeout
