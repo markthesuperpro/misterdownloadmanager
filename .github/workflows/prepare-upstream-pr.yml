@@ -123,7 +123,7 @@ jobs:
           if git ls-files -u -- tools/ci/lint_allowlist.txt | grep -q .; then
             git checkout --theirs -- tools/ci/lint_allowlist.txt
             sed -i \
-              -e '/^private-path | CLAUDE\\.md | /d' \
+              -e '/^private-path | CLAUDE[.]md | /d' \
               -e '/^# private-path$/d' \
               tools/ci/lint_allowlist.txt
             git add tools/ci/lint_allowlist.txt
