@@ -24,11 +24,13 @@ mod deferred_rename;
 mod deleter;
 mod derive;
 mod dialogs;
+mod direction;
 mod diskwatch;
 mod dropread;
 mod droptarget;
 mod edition;
 mod errors;
+mod excludednames;
 mod extension;
 mod extractq;
 mod fileclip;
@@ -49,6 +51,7 @@ mod hold;
 mod hotkey;
 mod i18n;
 mod icons;
+mod infohash;
 mod interrupted;
 mod langpick;
 mod launch;
@@ -77,6 +80,8 @@ mod preview;
 mod progress;
 mod properties;
 mod queue;
+#[cfg(any(test, target_os = "macos"))]
+mod quicklook;
 mod quota;
 mod recent;
 mod refreshdlg;
@@ -113,12 +118,14 @@ mod startcheck;
 mod stats;
 mod statswin;
 mod store;
+mod swarm;
 mod sysprogress;
 // Off-screen test copies: pointer steps played into the main window (#2692's checks).
 mod testpointer;
 mod theme;
 mod themefile;
 mod themeicons;
+mod toolbar;
 mod torrent_ownership;
 mod torrent_rename;
 mod torrentdlg;
@@ -156,6 +163,7 @@ mod videodlg;
 mod videolookup;
 mod videoplace;
 mod wake;
+mod watchdlg;
 mod webmark;
 mod whereis;
 #[cfg(windows)]
@@ -509,11 +517,13 @@ pub enum Start {
     /// queues and the Scheduler running. It stays in the notification area once MDM's icon is
     /// there, or shows minimized if none comes (app.rs `at_login`, decided there alone).
     Session,
-    /// Started hidden by the browser host or a background caller ([`mdm_ipc::FROM_HOST`], #1333):
-    /// the main window is hidden, without marking an OS session login.
+    /// Started hidden by the browser host or a background caller ([`mdm_ipc::FROM_HOST`], #1333),
+    /// or again while the window was hidden (`renderer::start_again`): the main window is hidden,
+    /// without marking an OS session login.
     Hidden,
     /// Started with the session where a window can't be hidden (a desktop with a dock or a
-    /// taskbar on Wayland): minimized.
+    /// taskbar on Wayland), or again while the window was minimized
+    /// ([`renderer::START_MINIMIZED`]): minimized.
     Minimized,
 }
 
@@ -788,6 +798,7 @@ fn app() -> eframe::Result {
     // Its language and Options' subtitles: the menu's answers about found videos are given
     // from now on (before, they are `pending`, and the browser asks again).
     i18n::set_lang(loaded.settings.language.as_deref());
+    direction::set(loaded.settings.layout_direction);
     menu.lock().set_sub_pref(&loaded.settings.video_subs);
     // View → Interface size (#262), or MDM_ZOOM=2 (everything drawn twice as large: sharp 2×
     // screenshots, the windows' sizing at high display scaling). The window is made before the
@@ -861,7 +872,15 @@ fn app() -> eframe::Result {
     // Started with the session (#226) or from host (#1333): in the notification area, not in
     // front, where a window can be hidden (Linux: known once the window system is chosen above,
     // with the saved choice).
-    let start = start_mode(at_login, from_host, can_hide());
+    let start = match start_mode(at_login, from_host, can_hide()) {
+        // Started again while the window was minimized (a lost graphics card).
+        Start::Shown if args.iter().any(|a| a == renderer::START_MINIMIZED) => Start::Minimized,
+        start => start,
+    };
+    renderer::note_window(
+        matches!(start, Start::Session | Start::Hidden),
+        start == Start::Minimized,
+    );
     // Secrets from before (sealed, or kept as they were) go to the system's keychain now; the
     // list is saved with their references once it holds them (secrets.rs, #44).
     let _ = loaded.settings.for_disk();
@@ -932,7 +951,7 @@ fn app() -> eframe::Result {
         if start == Start::Session {
             tracing::info!("started with the session: hidden");
         } else {
-            tracing::info!("started from host: hidden");
+            tracing::info!("started from host, or again as it was: hidden");
         }
         viewport = viewport.with_visible(false);
     }

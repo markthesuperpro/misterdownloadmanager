@@ -741,6 +741,71 @@ const ok = (what) => {
   ok("Options changes reach the extension on returning to the browser, with a minute's fallback");
 }
 
+// A question still running when the settings change (the browser's start on a slow computer) says
+// what they were: the popup, a site just excluded and a return to the browser ask anew, and the
+// older answer, coming last, changes nothing.
+{
+  const start = async () => {
+    const rules = { types: "ZIP", bypassKey: "Alt" };
+    const made = fakeApi({ firefox: true, rules });
+    const answer = made.api.runtime.sendNativeMessage;
+    const held = [];
+    let hold = true;
+    // Each question reads the settings as it is asked; held ones answer when let go.
+    made.api.runtime.sendNativeMessage = async (...a) => {
+      const reply = await answer(...a);
+      if (a[1].rules && hold) await new Promise((go) => held.push(go));
+      return reply;
+    };
+    const ctx = load(made.api, false);
+    await settle();
+    assert.equal(held.length, 1, "asked at startup, not answered yet");
+    hold = false;
+    rules.bypassKey = "Delete";
+    const asked = () => made.calls.filter((c) => c[0] === "rules").length;
+    const key = () => ctx.__mdmDebugState().rules.bypassKey;
+    const popup = (m) => new Promise((r) => made.listeners.message(m, { id: "ours", url: "moz-extension://ours/popup.html" }, r));
+    const letGo = async () => {
+      held.forEach((go) => go());
+      await settle();
+    };
+    return { ...made, asked, key, popup, letGo };
+  };
+  {
+    const { popup, key, letGo, store } = await start();
+    assert.equal((await popup({ type: "state" })).bypassKey, "Delete", "the popup says the key MDM has now");
+    await letGo();
+    assert.equal(key(), "Delete", "the older answer doesn't put the old key back");
+    assert.equal(store.rules.bypassKey, "Delete");
+  }
+  {
+    const { popup, key } = await start();
+    await popup({ type: "exclude-site", host: "x.test" });
+    assert.equal(key(), "Delete", "a site just excluded: the rules asked after it");
+  }
+  {
+    const { listeners, asked, key, letGo, store } = await start();
+    listeners.focusChanged(-1);
+    await settle();
+    for (const id of [40, 41, 42]) listeners.created({ id, url: `https://x/${id}.zip`, filename: `C:\\dl\\${id}.zip` });
+    listeners.focusChanged(1);
+    await settle();
+    assert.equal(key(), "Delete", "back in the browser: the settings as they are now");
+    assert.equal(asked(), 2, "one question for them all");
+    await letGo();
+    assert.equal(key(), "Delete");
+    assert.equal(store.rulesMayHaveChanged, false);
+  }
+  {
+    // Left while the question ran: its answer doesn't say the settings are fresh.
+    const { listeners, letGo, store } = await start();
+    listeners.focusChanged(-1);
+    await letGo();
+    assert.equal(store.rulesMayHaveChanged, true, "still to be asked on returning");
+  }
+  ok("a setting changed while the rules were being asked for reaches the popup and the next click");
+}
+
 // Mister Download Manager not installed (no host): everything stays with the browser, and the
 // toolbar button says something is wrong.
 {
@@ -1211,6 +1276,12 @@ ok("a pre-release add-on nudges only an app older than the latest release");
   load(off.api, false);
   await settle();
   assert.deepEqual(off.calls.filter((c) => c[0] === "dnr").pop()[1].addRules, []);
+  // WebM, FLAC and Opus are in File types from the start, as MP4 and MP3 are.
+  const newer = fakeApi({ firefox: false, types: "WEBM FLAC OPUS" });
+  load(newer.api, false);
+  await settle();
+  const marked = newer.calls.filter((c) => c[0] === "dnr").pop()[1].addRules.find((r) => r.action.type === "modifyHeaders");
+  assert.deepEqual(marked && marked.condition.responseHeaders[0].values, ["video/webm*", "audio/flac*", "audio/x-flac*", "audio/opus*"]);
   ok("opened types: the session rule follows the app's list");
 }
 
@@ -3567,6 +3638,12 @@ function samplePage(html) {
     "https://c.example.com/v/master.m3u8?a=1&amp;b=2",
     "\\u0026amp; undone once",
   );
+  // JSON inside a script's string (Next.js pages): the quote that ends the address is written \\".
+  assert.equal(
+    bestPageStream(String.raw`self.__next_f.push([1,"{\"hls\":\"https://c.example.com/v/master.m3u8?a=1\u0026b=2\",\"id\":7}"])`),
+    "https://c.example.com/v/master.m3u8?a=1&b=2",
+    "an escaped quote ends the address",
+  );
   assert.equal(bestPageStream("<p>no video here, just video.mp4</p>"), "", "none");
   // The page is read as a look-up starts, never as the button follows the pointer (describe).
   const body = (name) => {
@@ -4457,6 +4534,36 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
       assert.ok(/if \(row && row\.subsOnly\) \{\s*if \(!subsOnlyOffered\(l\)\) return setStatus\([^;]*;\s*return await pick\(j, l, SUBS_ONLY_CHOICE, true\);/.test(fn("download")), "as the window's Subtitles only, only where the app offered it");
       ok("#2731: the video button's menu offers Subtitles only when its look-up found subtitles, and sends it with the language picked, else none");
     }
+    // #3524: the menu's Thumbnail only: the video's picture alone, from the same look-up, without
+    // the subtitles picked among the chips.
+    {
+      const THUMB = 1048577;
+      const look = (token) => ({ state: "ready", thumb_only: true, subs_only: true, token, picked: false, choices: [{ label: "720p MP4" }], subtitles: [{ code: "de", label: "German" }] });
+      const sent = [];
+      const said = [];
+      const c3 = { ...context, subPick: "de", subPickAuto: false, showFlash: (a, l, words) => said.push(words), send: async (m) => { sent.push({ ...m }); return { lookup: { state: "sent" } }; } };
+      vm.createContext(c3);
+      vm.runInContext(["qualityName", "replyState", "lookupAction", "playedJob", "pick", "subsOnlyOffered", "thumbOnlyOffered"].map(fn).join("\n"), c3);
+      await c3.pick({}, look("p1"), THUMB, false, true);
+      assert.deepEqual(sent, [{ type: "video-pick", token: "p1", choice: THUMB, thumbOnly: true }]);
+      assert.deepEqual(said, ["video_thumb_only"], "the button says what it saved");
+      // An older MDM's look-up never says thumb_only: nothing is sent.
+      const older = { ...look("old"), thumb_only: undefined };
+      await c3.pick({}, older, THUMB, false, true);
+      assert.equal(sent.length, 1);
+      assert.equal(older.picked, false);
+      assert.ok(source.includes("const THUMB_ONLY_CHOICE = 1048577;"), "a place no menu has");
+      const offered = c3.thumbOnlyOffered;
+      assert.equal(offered({ state: "ready", token: "t", thumb_only: true }), true);
+      for (const l of [null, { state: "pending", token: "t", thumb_only: true }, { state: "ready", token: "t" }, { state: "ready", token: "", thumb_only: true }, { state: "ready", token: "t", thumb_only: true, file: "a.mp4" }]) {
+        assert.equal(offered(l), false, JSON.stringify(l));
+      }
+      assert.ok(/data-act="subs" hidden>[\s\S]*?<\/button>\s*<button role="menuitem" data-act="thumb" hidden>/.test(source), "its item, hidden, under Subtitles only");
+      assert.ok(source.includes('item("thumb").hidden = !thumbOnlyOffered(look);'), "shown as the look-up says");
+      assert.ok(/if \(act === "thumb"\) return download\(\{ thumbOnly: true, token:/.test(source), "its click downloads from the look-up");
+      assert.ok(/if \(row && row\.thumbOnly\) \{\s*if \(!thumbOnlyOffered\(l\)\) return setStatus\([^;]*;\s*return await pick\(j, l, THUMB_ONLY_CHOICE, false, true\);/.test(fn("download")), "only where the app offered it");
+      ok("#3524: the video button's menu offers Thumbnail only when its look-up found a picture, and sends it alone");
+    }
     assert.equal(statuses.at(-1).text, "video_sent");
     const busyLook = { token: "lookup-two", picked: false, choices: [{}] };
     context.send = async () => ({ lookup: { state: "busy" } });
@@ -4909,6 +5016,14 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
   // #703: asked as the button shows, once it stayed a moment over the same video (previews the
   // pointer only crosses aren't), one per video for the page's life; a plain file never.
   assert.ok(fn("startLook").includes('"video-lookup"'), "sent by startLook alone");
+  // #3244: two players named by one page (a post's video and the one it quotes): a look-up each.
+  {
+    const lookKey = new Function("location", `${/const lookKey = [^]*?;\n/.exec(source)[0]} return lookKey;`)({ href: "https://x.test/a/status/1" });
+    const d = { url: "https://x.test/a/status/1", src: "", blob: "blob:1", beside: true };
+    assert.notEqual(lookKey(d), lookKey({ ...d, blob: "blob:2" }), "beside another player: its own");
+    assert.equal(lookKey({ ...d, beside: false }), lookKey({ ...d, beside: false, blob: "blob:2" }), "the page's only player: the page's");
+    assert.ok(/url === location\.href && !playedFacts\(v\)\.alone/.test(fn("describe")), "describe says which");
+  }
   assert.ok(/if \(lookingFor === v\) return;[^]*setTimeout\(\(\) => \{[^]*if \(video === v && v\.isConnected && pill\.classList\.contains\("shown"\)\) startLook\(describeNow\(v\)\);\s*\/\/[^\n]*\s*if \(video === v\) render\(\);\s*\}, LOOK_DELAY_MS\)/.test(fn("scheduleLook")), "scheduleLook: after LOOK_DELAY_MS, the same video still shown, not put off by each move (#2635: its skeleton redrawn)");
   assert.ok(fn("startLook").includes("if (usable(kept) && !(byUser && kept.state === \"busy\")) return kept;"), "one look-up per video, kept");
   assert.ok(fn("startLook").includes("!STREAM.test(c.d.src)"), "none for a plain file");
@@ -4938,6 +5053,8 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
       const within = (p) => p;
       // #1092: what the tab played, never asked for here.
       const playedLook = async () => null;
+      // #3244: what the player is, for the background to know its stream by.
+      const playedFacts = (v) => ({ of: v.id });
       ${["pollDelay", "followLookup", "replyState", "playedWanted", "lookOf", "startLook", "restWait"].map(fn).join("\n")}
       return { REST_MS, looks, usable, lookOf, startLook, restWait };`,
     );
@@ -4985,6 +5102,7 @@ function videoButton({ stored = {}, location, iframes, videos, audios = [], answ
     to(5000 + w.REST_MS);
     assert.equal(asked.length, 1, "after REST_MS: the look-up");
     assert.equal(asked[0].type, "video-lookup");
+    assert.deepEqual(asked[0].over, { of: "video" }, "with what the player is");
     to(60000);
     assert.equal(asked.length, 1, "once");
     // The click, as download() takes it: the rest's look-up, still running, and no second one.
@@ -6476,6 +6594,27 @@ const ask = (listeners) => (m, sender) => new Promise((r) => listeners.message(m
   assert.deepEqual(JSON.parse(JSON.stringify(await held(ff.listeners, answer("https://other.test/h.zip", { "Content-Type": "application/zip" }, { requestId: "r2" })))), { cancel: true });
   ok("#2741 Pause on this site: its downloads stay the browser's at once, II on its tabs, for the session only, undone by another click");
 }
+// A page that hasn't learned the key yet says which were held (`held`): the browser keeps the
+// download when the chosen one is among them, and only then.
+for (const [bypassKey, held, browsers] of [
+  ["Ctrl", ["Ctrl"], true],
+  ["Ctrl", ["Ctrl", "Shift"], true],
+  ["Delete", ["Delete"], true],
+  ["Ctrl", ["Alt"], false],
+  ["Alt", ["Delete"], false],
+  ["Alt", ["Alt"], true],
+]) {
+  const { api, calls, listeners } = fakeApi({ firefox: false, rules: { types: "ZIP", capture: true, bypassKey } });
+  load(api, false);
+  await settle();
+  const page = { id: "ours", url: "https://site.test/files", frameId: 0, tab: { id: 3, url: "https://site.test/files" } };
+  await new Promise((r) => listeners.message({ type: "bypass", url: "https://site.test/a.zip", press: true, held }, page, r));
+  listeners.determining({ id: 60, url: "https://site.test/a.zip", finalUrl: "https://site.test/a.zip", referrer: "https://site.test/files", filename: "a.zip" }, () => {});
+  await settle();
+  assert.equal(natives(calls).length, browsers ? 0 : 1, `${bypassKey} chosen, ${held.join("+")} held`);
+}
+ok("keys held before the page knew the chosen one: only the chosen one leaves the download to the browser");
+
 // #332: Alt (Option on a Mac) held on a link, in the order each browser's events come. page.js
 // says it as the button goes down (pointerdown) and again at the click; the download may come
 // before the click's word, under the link's address, its redirect's end, or another address a
@@ -7595,6 +7734,7 @@ for (const here of [true, false]) {
   const closedAsk = (m) => new Promise((r) => closed.listeners.message(m, sender, (v) => r(JSON.parse(JSON.stringify(v)))));
   assert.deepEqual(await closedAsk({ type: "link", url: "https://x.test/d.pdf" }, sender), { taken: false });
   assert.deepEqual(await closedAsk({ type: "link", url: "https://x.test/d%2Epdf?x=.zip" }), { taken: false });
+  for (const type of ["mp4", "webm", "flac", "opus"]) assert.deepEqual(await closedAsk({ type: "link", url: `https://x.test/d.${type}` }), { taken: false }, type);
   const zip = "https://x.test/d%2Ez%69p?x=.pdf";
   assert.deepEqual(await closedAsk({ type: "link", url: zip }), { taken: true });
   assert.deepEqual(natives(closed.calls).map((m) => [m.url, m.filename]), [[zip, "d.zip"]]);
@@ -7614,7 +7754,7 @@ for (const here of [true, false]) {
 // and (when it isn't taken) clicks again; Alt and other types are never held.
 {
   const pageCode = readText("../../extension/page.js");
-  const run = async ({ safari, firefox, taken, types = "ZIP ISO R0*", capture = true, torrents = true, rules: customRules, mdmDebug = false, Date: FakeDate } = {}) => {
+  const run = async ({ safari, firefox, taken, types = "ZIP ISO R0*", capture = true, torrents = true, rules: customRules, mdmDebug = false, Date: FakeDate, slowStore = false } = {}) => {
     const sent = [];
     const logs = [];
     const handlers = {};
@@ -7625,7 +7765,10 @@ for (const here of [true, false]) {
         this.clicks = 0;
       }
       closest() {
-        return this;
+        return this.href ? this : null;
+      }
+      matches() {
+        return Boolean(this.href);
       }
       getAttribute(n) {
         return this.attrs[n] || "";
@@ -7636,7 +7779,7 @@ for (const here of [true, false]) {
       dispatchEvent(ev) {
         this.clicks++;
         this.again = ev;
-        const plain = { type: "click", button: 0, isTrusted: false, target: this, preventDefault() {} };
+        const plain = { type: "click", button: 0, isTrusted: false, target: this, composedPath: () => [this], preventDefault() {} };
         handlers.click(plain);
         handlers["click:bubble"](plain);
       }
@@ -7646,6 +7789,7 @@ for (const here of [true, false]) {
         Object.assign(this, { type }, init);
       }
     }
+    let answerStore = null;
     const stored = { rules: customRules === undefined ? { types, capture, torrents } : customRules, mdmDebug };
     const focusState = { focused: true };
     const document = { visibilityState: "visible", hasFocus: () => focusState.focused };
@@ -7659,7 +7803,7 @@ for (const here of [true, false]) {
           (sent.push(JSON.parse(JSON.stringify(m))),
           m.type === "link" || m.type === "magnet" ? { taken } : m.type === "rules" ? { ok: true, rules: stored.rules } : { ok: true }),
       },
-      storage: { local: { get: async () => stored }, onChanged: { addListener: (f) => (onStorage = f), removeListener() {} } },
+      storage: { local: { get: slowStore ? () => new Promise((go) => (answerStore = () => go(stored))) : async () => stored }, onChanged: { addListener: (f) => (onStorage = f), removeListener() {} } },
     };
     vm.runInNewContext(pageCode, {
       browser: api,
@@ -7685,10 +7829,13 @@ for (const here of [true, false]) {
     // A person's click: the button pressed, then the click going down to the link (capture) and
     // back up to the window (`page`: what the page's own listener does with it on the way).
     const click = (href, extra = {}, attrs, page = () => {}) => {
-      const { deleteKey, ...keys } = extra;
+      // `component`: the link is in a web component's open shadow root, so the window is told the
+      // component as the target, and only the event's path has the link.
+      const { deleteKey, component, ...keys } = extra;
       if (deleteKey) keyDown(deleteKey === true ? "Delete" : deleteKey);
       const a = new Element(href, attrs);
-      const e = { type: "click", button: 0, isTrusted: true, altKey: false, target: a, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...keys };
+      const path = component ? [a, {}, new Element("")] : [a];
+      const e = { type: "click", button: 0, isTrusted: true, altKey: false, target: path.at(-1), composedPath: () => path, defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...keys };
       handlers.pointerdown({ ...e, type: "pointerdown" });
       handlers.click(e);
       // `false`: the page stopped the click, so it never reaches the window again.
@@ -7720,8 +7867,35 @@ for (const here of [true, false]) {
       if (pollFocus) pollFocus();
     };
     const polling = () => pollFocus !== null;
-    return { blur, changeRules, click, focus, keyDown, keyUp, logs, pointerDown, polling, poll, sent, setFocus, setRules, settle, visibility };
+    return { answerStore: () => answerStore(), blur, changeRules, click, focus, keyDown, keyUp, logs, pointerDown, polling, poll, sent, setFocus, setRules, settle, visibility };
   };
+  // A link clicked before the page has the rules (a page just opened, on a busy computer): it says
+  // which keys were held, and the background, which has the chosen one, decides.
+  for (const [name, extra, held] of [
+    ["Ctrl", { ctrlKey: true }, ["Ctrl"]],
+    ["Shift", { shiftKey: true }, ["Shift"]],
+    ["Delete", { deleteKey: true }, ["Delete"]],
+    ["Ctrl and Shift", { ctrlKey: true, shiftKey: true }, ["Ctrl", "Shift"]],
+  ]) {
+    const early = await run({ firefox: true, slowStore: true, rules: { bypassKey: "Ctrl" } });
+    const said = { type: "bypass", url: "https://x.test/a.zip", held };
+    const { e } = early.click("https://x.test/a.zip", extra);
+    assert.deepEqual(early.sent, [{ ...said, press: true }, said], `${name}, before the rules`);
+    assert.ok(!e.defaultPrevented, `${name}: the browser's own click`);
+    // Once it has them, only the chosen key counts, as ever.
+    early.answerStore();
+    await early.settle();
+    early.sent.length = 0;
+    early.click("https://x.test/b.zip", extra);
+    const now = { type: "bypass", url: "https://x.test/b.zip" };
+    assert.deepEqual(early.sent.filter((m) => m.type === "bypass"), held.includes("Ctrl") ? [{ ...now, press: true }, now] : [], `${name}, with the rules`);
+  }
+  {
+    const early = await run({ firefox: true, slowStore: true });
+    early.click("https://x.test/a.zip");
+    assert.deepEqual(early.sent, [{ type: "plain-click", url: "https://x.test/a.zip" }], "a plain click before the rules");
+    ok("the bypass key held before a new page has learned which one it is: the keys are said, the background decides");
+  }
   let t = await run({ safari: true, taken: true });
   let { a, e } = t.click("https://x.test/f/a.zip");
   await t.settle();
@@ -7809,6 +7983,31 @@ for (const here of [true, false]) {
     assert.deepEqual(t.sent.slice(said), [{ type: "plain-click", url: "https://x.test/f/a.zip" }], `${who}: said once, as plain`);
   }
   ok("Safari: page.js holds a click on a listed file type, never Alt or other types; #332, #1494: Alt said at the press, the link followed in every browser");
+
+  // A link inside a web component is a link like any other: the bypass key, a plain click, a
+  // magnet link, and Safari's hold.
+  {
+    const url = "https://x.test/f/a.zip";
+    t = await run({ taken: true });
+    t.click(url, { altKey: true });
+    await t.settle();
+    const plain = t.sent.splice(0);
+    assert.deepEqual(plain[0], { type: "bypass", url, press: true });
+    ({ a, e } = t.click(url, { altKey: true, component: true }));
+    await t.settle();
+    assert.deepEqual(t.sent, plain, "a web component's link: Alt, as on any link");
+    assert.ok(e.defaultPrevented && a.clicks === 1, "a web component's link: followed");
+    t.sent.length = 0;
+    t.click(url, { component: true });
+    assert.deepEqual(t.sent, [{ type: "plain-click", url }], "a web component's link: a plain click");
+    t.sent.length = 0;
+    const magnet = "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567";
+    assert.ok(t.click(magnet, { component: true }).e.defaultPrevented, "a web component's magnet link");
+    assert.deepEqual(t.sent, [{ type: "magnet", url: magnet }]);
+    t = await run({ safari: true, taken: true });
+    assert.ok(t.click(url, { component: true }).e.defaultPrevented, "Safari: a web component's link is held");
+    ok("a link inside a web component: the bypass key, a plain click and a magnet link are seen there too");
+  }
 
   // Options → General → Keys: another key is the one that leaves a link's download to the
   // browser; Alt is then the browser's own, like any other modifier.
@@ -9317,8 +9516,27 @@ const until = async (what, ms, check) => {
   // #2731: the menu's Subtitles only goes to the host as asked; nothing else turns it on.
   await askMsg(listeners, { type: "video-pick", token: "t-sub", choice: 1048576, subsOnly: true }, from);
   assert.deepEqual(natives(calls).filter((x) => x.videoPick).at(-1).videoPick, { token: "t-sub", choice: 1048576, subsOnly: true });
+  // #3524: its Thumbnail only the same way.
+  await askMsg(listeners, { type: "video-pick", token: "t-sub", choice: 1048577, thumbOnly: true }, from);
+  assert.deepEqual(natives(calls).filter((x) => x.videoPick).at(-1).videoPick, { token: "t-sub", choice: 1048577, thumbOnly: true });
+  await askMsg(listeners, { type: "video-pick", token: "t-sub", choice: 0, thumbOnly: "yes" }, from);
+  assert.deepEqual(natives(calls).filter((x) => x.videoPick).at(-1).videoPick, { token: "t-sub", choice: 0 });
   await askMsg(listeners, { type: "video-pick", token: "t-sub", choice: 0, subsOnly: "yes" }, from);
   assert.deepEqual(natives(calls).filter((x) => x.videoPick).at(-1).videoPick, { token: "t-sub", choice: 0 });
+}
+// Half an emoji (a title cut at its 300th unit, a label or a title the page cut) made the host
+// refuse the whole message: the halves go, whole emoji stay.
+{
+  const page = "https://watch.example/ep3";
+  const { api, calls, listeners } = fakeApi({ firefox: false, rules: { videoLookup: true } });
+  load(api, false);
+  await settle();
+  const kept = `${"a".repeat(297)}😀`;
+  const subs = [{ url: "https://cdn.example/subs/de.vtt", label: "\ude00Deutsch\ud83d" }];
+  await new Promise((r) => listeners.message({ type: "video-lookup", url: page, title: `${kept}😀 and more`, subs }, { id: "ours", url: page, frameId: 0, tab: { id: 93, url: page } }, r));
+  const m = natives(calls).find((x) => x.videoLookup);
+  assert.deepEqual([m.videoLookup.title, m.subs[0].name], [kept, "Deutsch"]);
+  ok("half an emoji in a title or a subtitle's label never goes to the host");
 }
 // #2639: e2e.mjs refuses to wipe an E2E_WORK folder it didn't create, and rejects roots, the
 // repository and user folders.
@@ -9639,7 +9857,7 @@ const until = async (what, ms, check) => {
   };
   const page = "https://watch.test/ep/1";
   const tabs = { 4: { id: 4, url: page, title: "Episode 1", incognito: false } };
-  const { api, listeners } = fakeApi({
+  const { api, calls, listeners } = fakeApi({
     firefox: false,
     tabs,
     rules: { videoLookup: true },
@@ -9704,6 +9922,27 @@ const until = async (what, ms, check) => {
   assert.equal(await fresh(["https://streams.test/preview.m3u8", video, "https://streams.test/v/720p/index.m3u8"]), video);
   assert.equal(await fresh(["https://streams.test/preview.m3u8"]), "https://streams.test/preview.m3u8", "the only stream, not read");
   ok("video button: a preview that loaded first is read at the look-up, and the video sent");
+
+  // #3244: a post's video (12 s) and the one it quotes (4 s), whose stream loaded first: each
+  // sends its own, by its length. One player, no length, or two as long: the first, as before.
+  const long = "https://streams.test/long/master.m3u8";
+  const longOne = "https://streams.test/long/720p/index.m3u8";
+  served[long] = served[video];
+  served[longOne] = { body: "#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXTINF:12.0,\na.ts\n#EXT-X-ENDLIST\n" };
+  const quoted = [video, "https://streams.test/v/720p/index.m3u8", long, longOne];
+  await fresh(quoted);
+  const over = async (facts) => (await message({ type: "video-lookup", url: page, title: "Post", over: { height: 720, alone: false, ...facts } })).show;
+  assert.equal(await over({ duration: 12 }), long, "the post's own video");
+  assert.equal(await over({ duration: 4 }), video, "the quoted one");
+  assert.equal(await over({ duration: 0 }), video, "its length not known");
+  assert.equal(await over({ duration: 60 }), video, "none as long");
+  assert.equal(await over({ duration: 12, alone: true }), video, "the page's only player");
+  assert.equal((await message({ type: "video", url: page, title: "Post", over: { duration: 12, alone: false } })).ok, true);
+  assert.equal(natives(calls).filter((x) => x.video).at(-1).src, long, "MDM's window too");
+  served[longOne] = served["https://streams.test/v/720p/index.m3u8"];
+  await fresh(quoted);
+  assert.equal(await over({ duration: 4 }), video, "two as long: not guessed anew");
+  ok("video button: on a page of several players each video sends its own stream (#3244)");
 }
 assert.deepEqual(complaints, [], "nothing written to the console as an error or warning");
 

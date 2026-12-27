@@ -1102,14 +1102,33 @@ impl About {
                     // i18n: About on Android: the link to the website's list of the people who contributed to MDM, in "{author} and {contributors}"
                     let contributors = crate::i18n::mark("contributors");
                     let base = below + 6.0;
-                    let mut x = o.x + 80.0;
-                    for (part, tag) in template_parts(template, &["author", "contributors"]) {
+                    let parts = template_parts(template, &["author", "contributors"]);
+                    let width = |(part, tag): &(&str, bool)| {
+                        let shown = match (tag, *part) {
+                            (true, "author") => AUTHOR.0,
+                            (true, _) => crate::i18n::t(contributors),
+                            (false, text) => text,
+                        };
+                        winui::text_width(&p, shown)
+                    };
+                    let from = o.x + 80.0;
+                    let to = from + parts.iter().map(width).sum::<f32>();
+                    let turned = crate::direction::turned(template);
+                    let mut next = from;
+                    for piece in &parts {
+                        let w = width(piece);
+                        let x = if turned {
+                            crate::direction::turn(from, to, next, w)
+                        } else {
+                            next
+                        };
+                        next += w;
+                        let (part, tag) = *piece;
                         match (tag, part) {
                             (true, "author") => {
                                 if winui::link(ui, &p, x, base, AUTHOR.0, "android-author") {
                                     crate::launch::open(AUTHOR.1);
                                 }
-                                x += winui::text_width(&p, AUTHOR.0);
                             }
                             (true, _) => {
                                 if winui::link(ui, &p, x, base, contributors, "android-people")
@@ -1117,11 +1136,9 @@ impl About {
                                 {
                                     crate::launch::open(contributors_page(crate::i18n::code()));
                                 }
-                                x += winui::text_width(&p, crate::i18n::t(contributors));
                             }
                             (false, text) => {
                                 winui::text(&p, x, base, text, winui::MUTED());
-                                x += winui::text_width(&p, text);
                             }
                         }
                     }
@@ -1207,7 +1224,7 @@ impl About {
 // Keyboard shortcuts
 
 /// Every shortcut the main window answers (keep in step with `app.rs` and `list.rs`).
-const SHORTCUTS: [(&str, &str); 30] = [
+const SHORTCUTS: [(&str, &str); 31] = [
     ("Ctrl+N", "Add a download (Add URL)"),
     (
         "Ctrl+B",
@@ -1219,6 +1236,11 @@ const SHORTCUTS: [(&str, &str); 30] = [
     ("Alt+Enter", "Properties of the selected download"),
     // #1368, as Explorer's (where no menu bar title of the language takes P).
     ("Alt+P", "Show or hide the preview pane"),
+    // macOS only ([`shortcuts`], discussion #3563).
+    (
+        "Space",
+        "Look at the selected finished download (Quick Look)",
+    ),
     ("Ctrl+M / F2", "Move or rename the selected download"),
     ("Delete", "Delete the selected downloads (asks first)"),
     (
@@ -1266,6 +1288,18 @@ const SHORTCUTS: [(&str, &str); 30] = [
     ),
     ("Ctrl+0", "Everything at its normal size (100%)"),
 ];
+
+/// Quick Look's key: the panel is the Mac's own, so only a Mac's list names it (quicklook.rs).
+const QUICK_LOOK_KEY: &str = "Space";
+
+/// The shortcuts this system has.
+fn shortcuts() -> Vec<(&'static str, &'static str)> {
+    let mac = cfg!(target_os = "macos");
+    SHORTCUTS
+        .into_iter()
+        .filter(|(key, _)| mac || *key != QUICK_LOOK_KEY)
+        .collect()
+}
 
 /// The list's keys, as written in it (`chrome::key_label`'s test).
 #[cfg(test)]
@@ -1321,7 +1355,8 @@ pub struct Shortcuts;
 
 impl Shortcuts {
     pub fn show(&mut self, ctx: &egui::Context) -> Outcome<()> {
-        let rows = SHORTCUTS.len() as f32;
+        let shortcuts = shortcuts();
+        let rows = shortcuts.len() as f32;
         window(
             ctx,
             "shortcuts",
@@ -1332,7 +1367,7 @@ impl Shortcuts {
             |ui, o| {
                 let p = ui.painter().clone();
                 let ink = winui::TEXT();
-                for (i, (keys, what)) in SHORTCUTS.iter().enumerate() {
+                for (i, (keys, what)) in shortcuts.iter().enumerate() {
                     let y = o.y + 24.0 + 18.0 * i as f32;
                     // As this system writes it: ⌘N on macOS, the translated key names elsewhere.
                     let keys = crate::chrome::key_label(keys);
@@ -1377,10 +1412,7 @@ impl Shortcuts {
                     None,
                 )
                 .clicked();
-                if ok
-                    || ui.input(|i| {
-                        i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)
-                    })
+                if ok || winui::escape_pressed(ui) || ui.input(|i| i.key_pressed(egui::Key::Enter))
                 {
                     Outcome::Closed
                 } else {

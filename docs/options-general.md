@@ -22,7 +22,7 @@ Turn it on when MDM should catch your browser's downloads and run the Scheduler 
 
 **Offer to download links copied to the clipboard** opens **Download File Info** when you copy a link to a file whose type is on the [File types](options-file-types.md) page, ready to start. With **Show start download dialog** off ([Downloads](options-downloads.md#start-download-dialog)), the download starts at once. On by default.
 
-It keeps to archives, programs, music, videos, PDF and the types you added yourself, so copying the address of a picture, a font or a 3D model to use somewhere else never starts a download. A link already in the download list, finished or not, isn't offered again (a `#` part at its end doesn't make it another link); **Add URL** still takes it. Untick it if copying links for other reasons keeps opening windows.
+It keeps to archives, programs, music, videos, PDF and the types you added yourself, so copying the address of a picture, a font or a 3D model to use somewhere else never starts a download. A link already in the download list, finished or not, isn't offered again (a `#` part at its end doesn't make it another link); **Add URL** still takes it. A torrent's info hash copied with its name (`Info hash: ...`, `btih:...`) opens **Add torrent** ([more](adding-downloads.md#from-the-clipboard)). Untick it if copying links for other reasons keeps opening windows.
 
 ## Manifest 2 Chrome extensions (greyed) {#manifest-2}
 
@@ -71,6 +71,17 @@ If there is no icon for MDM at all, not even behind the **^** of hidden icons, t
 
 ![Options, General: Minimize to the notification area, Keep running when closing the window, with the arrow, and Show downloads when the notification area icon is clicked](images/help/general-tray.webp)
 *Keep running when closing the window: the close button hides MDM, downloads go on.*
+
+## Hide MDM's tray icon {#tray-icon}
+
+**Show the icon in the notification area** gives MDM its icon there (in the menu bar on macOS). On by default. **View → Tray icon** changes the same choice.
+
+Untick it and the icon goes at once, and MDM never makes one. The rest works on:
+
+- With **Keep running when closing the window** on, closing the window still leaves MDM running, with nothing to click. **Start MDM again to bring its window back.** To quit, choose **Tasks → Exit**.
+- Minimize puts the window on the taskbar. **Minimize to the notification area** and **Show downloads when the notification area icon is clicked** are greyed, and keep their choice for when the icon is back.
+- With **Launch Mister Download Manager on startup** on, MDM starts with no window and no icon.
+- What the icon's menu offers is in the window's own menus. What only its tip said, such as how many downloads finished while **Download complete** was snoozed, is on the line under the list.
 
 ## What a click on the tray icon does {#tray-panel}
 

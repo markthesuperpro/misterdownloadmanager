@@ -44,6 +44,7 @@ of sliding. Turn it back on and they slide again within 2 seconds, without resta
 |---|---|
 | **Enter** | Open the selected download (a double-click follows right-click → **On Double click**) |
 | **Alt+Enter** | **Properties** of the selected download |
+| **Space** | On a Mac: look at the selected finished download in [Quick Look](download-list.md#quick-look); **Space** or **Esc** closes it |
 | **Ctrl+M** or **F2** | Move or rename the selected download |
 | **Shift+F10** or the **Menu** key | Open the selected download's menu |
 | **Delete** | Delete the selected downloads from the list (asks first, unless you turned the question off; their files stay unless you tick the box) |
@@ -77,7 +78,8 @@ a branch, and **Home** / **End** go to the first / last node.
 | **Left** / **Right** | The previous / next button (greyed ones too: a screen reader says they are unavailable) |
 | **Home** / **End** | The first / last button |
 | **Enter** or **Space** | Press the button |
-| **Down**, **Alt+Down** or **F4** | Open the button's menu (**Add Torrent**, **Start Queue**, **Stop Queue**) |
+| **Down**, **Alt+Down** or **F4** | Open the button's menu (**Add Torrent**, **Start Queue**, **Stop Queue**, and the **»** of a narrow window) |
+| **Shift+F10** or the **Menu** key | Open the toolbar's own menu ([choose its buttons and their look](getting-started.md#toolbar)) |
 
 ## Menus and windows
 
