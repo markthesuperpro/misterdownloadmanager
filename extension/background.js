@@ -83,11 +83,13 @@ function hostProblem(error) {
 // ran; "Native host has exited.": it stopped before it answered). They name no address.
 const browserWords = (error) => String((error && error.message) || error || "").trim().slice(0, 300);
 
-// `message` as it goes to the host: with the browser and the extension's version.
+// `message` as it goes to the host: with the browser and the extension's version, and without the
+// half an emoji leaves where a text was cut inside it: the host refuses the whole message for one.
 async function stamped(message) {
   const app = await APP_NAME;
   const brands = app ? [...BRANDS, app] : BRANDS;
-  return { ...message, userAgent: navigator.userAgent, brands, v: VERSION };
+  const sent = { ...message, userAgent: navigator.userAgent, brands, v: VERSION };
+  return JSON.parse(JSON.stringify(sent, (_, v) => (typeof v === "string" ? v.replace(/\p{Surrogate}/gu, "") : v)));
 }
 
 // A message to this computer's MDM, through its host: only ever this computer's, whatever "Send
@@ -335,7 +337,7 @@ async function remotePair(address, code) {
     const item = { url: base, token: r.body.token };
     updated.push(item);
     await ext.storage.local.set({ remotes: updated, remote: item });
-    await refreshRules();
+    await refreshRules(true);
     await showStatus();
     return { ok: true };
   }
@@ -354,7 +356,7 @@ async function remoteSelect(url) {
       await ext.storage.local.set({ status });
     }
     await ext.storage.local.set({ remote: target });
-    await refreshRules();
+    await refreshRules(true);
     await showStatus();
     return { ok: true };
   }
@@ -370,7 +372,7 @@ async function remoteForget(url) {
   const { remote } = await ext.storage.local.get({ remote: null });
   const nextRemote = remote && remote.url === url ? null : remote;
   await ext.storage.local.set({ remotes: updated, remote: nextRemote });
-  await refreshRules();
+  await refreshRules(true);
   await showStatus();
   return { ok: true };
 }
@@ -383,7 +385,7 @@ async function remoteOff() {
     await ext.storage.local.set({ status });
   }
   await ext.storage.local.set({ remote: null });
-  await refreshRules();
+  await refreshRules(true);
   await showStatus();
   return { ok: true };
 }
@@ -1000,13 +1002,25 @@ async function storedRules() {
   return rules;
 }
 
-// One question at a time: callers meanwhile get its answer.
+// One question at a time: callers meanwhile get its answer, which may be of a moment before they
+// called. It is asked anew beside a running one when the settings may have changed since: `now`
+// (they just did, or the popup opens), or the browser was left meanwhile. Callers after that share
+// the newer one.
 let asking = null;
+let askedAfter = 0;
+let rulesQuestion = 0;
+let rulesAnswered = 0;
 // When the rules were last asked for (the popup, a focus change, a page's key press): at most
 // once a second.
 let rulesAskedAt = 0;
-function refreshRules() {
-  asking = asking || askRules().finally(() => (asking = null));
+function refreshRules(now = false) {
+  if (now || !asking || askedAfter !== timesAway) {
+    askedAfter = timesAway;
+    const question = askRules().finally(() => {
+      if (asking === question) asking = null;
+    });
+    asking = question;
+  }
   return asking;
 }
 
@@ -1022,6 +1036,9 @@ const RULES_FRESH_MS = 1500;
 const RULES_AWAY_MS = 10000;
 const RULES_MAX_AGE_MS = 60000;
 let rulesMayHaveChanged = false;
+// How often the browser was left: an answer asked for before the last time says nothing of what
+// changed since.
+let timesAway = 0;
 // Kept in storage too: the worker may sleep while the browser is away.
 async function rulesAway() {
   if (!rulesMayHaveChanged) {
@@ -1050,7 +1067,12 @@ async function refreshRulesSoon(maxAgeMs = RULES_MAX_AGE_MS, force = false) {
 }
 
 async function askRules() {
+  const n = ++rulesQuestion;
+  const leftBefore = timesAway;
   const reply = await native({ rules: true });
+  // A later question was answered first: its answer stands.
+  if (n < rulesAnswered) return rules;
+  rulesAnswered = n;
   if (reply.ok && typeof reply.types === "string") {
     rules = {
       types: reply.types,
@@ -1068,7 +1090,7 @@ async function askRules() {
       at: Date.now(),
     };
     await ext.storage.local.set({ rules });
-    rulesFreshNow();
+    if (leftBefore === timesAway) rulesFreshNow();
     dbg("host-rules", { ok: reply.ok, bypassKey: reply.bypassKey, storedKey: rules.bypassKey, capture: rules.capture, opened: rules.opened, minKb: rules.minKb, magnets: rules.magnets, at: rules.at });
     await syncOpenedRule();
     return rules;
@@ -1080,7 +1102,7 @@ async function askRules() {
     rules = { types: DEFAULT_TYPES, capture: true, excludedSites: "", excludedAddresses: [], opened: false, minKb: 0, torrents: true, magnets: true, guessed: true, bypassKey: "Alt", at: Date.now() };
     // Kept as the app's are: Safari's page.js holds links by the stored copy.
     await ext.storage.local.set({ rules });
-    rulesFreshNow();
+    if (leftBefore === timesAway) rulesFreshNow();
     dbg("host-rules-fallback", { why: "no-host", bypassKey: rules.bypassKey, at: rules.at });
     return rules;
   }
@@ -1113,6 +1135,7 @@ if (ext.windows?.onFocusChanged?.addListener) {
     dbg("focus-change", { id, none });
     if (none) {
       rulesMayHaveChanged = true;
+      timesAway += 1;
       ext.storage.local.set({ rulesMayHaveChanged: true }).catch(() => {});
     } else {
       // Gaining focus implies the window lost it before: if that loss event was missed (a
@@ -2595,6 +2618,42 @@ function playedChoice(cands, v) {
   return unsure.length ? { several: unsure.length } : {};
 }
 
+// The manifests of a frame's streams, each read once.
+const readStreams = (tab, frameId) =>
+  Promise.all(tab.items.filter((it) => it.frameId === frameId && isStream(it) && !it.info).map(async (it) => (it.info = await probe(it))));
+
+// What the page says of a player (video.js playedFacts), checked.
+function playerFacts(m) {
+  const num = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
+  return {
+    duration: num(m.duration),
+    live: m.live === true,
+    height: num(m.height),
+    audio: m.audio === true,
+    began: num(m.began),
+    nextBegan: num(m.nextBegan),
+    alone: m.alone === true,
+  };
+}
+
+// The stream of the video the button is over, on a page with several players (#3244: an X post and
+// the one it quotes, one frame, the quoted video's stream loaded first): the one as long as it
+// (`over`: video.js playedFacts). "" with one player or one stream, or when no length or more than
+// one says it: `streamFor`'s then, as before.
+async function streamOver(over, sender) {
+  const tabId = sender.tab && sender.tab.id;
+  const frameId = sender.frameId || 0;
+  const tab = media.get(tabId);
+  if (!over || over.alone !== false || !tab) return "";
+  if (tab.items.filter((it) => it.frameId === frameId && isStream(it)).length < 2) return "";
+  await readStreams(tab, frameId);
+  if (media.get(tabId) !== tab) return "";
+  keepMedia();
+  const v = playerFacts(over);
+  const { pick } = playedChoice(playedCandidates(tab, frameId).filter((c) => c.stream), v);
+  return pick && pick.duration > 0 && v.duration > 0 ? pick.url : "";
+}
+
 // The button's question when the page's look-up found nothing (video.js playedLook): what the
 // tab played for the video under it, from that video's frame. {played: {url, stream, ext, size,
 // height, duration}}, {several: n}, or {}.
@@ -2610,24 +2669,14 @@ async function videoPlayed(m, sender) {
   const mine = (it) => it.frameId === frameId;
   const files = [...tab.items.filter((x) => mine(x) && !isStream(x) && !pageSound(x)), ...(tab.ranged || []).filter(mine)].slice(-PLAYED_FILES);
   await Promise.all([
-    ...tab.items.filter((it) => mine(it) && isStream(it) && !it.info).map(async (it) => (it.info = await probe(it))),
+    readStreams(tab, frameId),
     ...files
       .filter((it) => !it.head)
       .map(async (it) => (it.head = (mp4Like(it) && (await mp4Head((start, len) => bytesAt(it.url, start, len)))) || { failed: true })),
   ]);
   if (media.get(tabId) !== tab) return {};
   keepMedia();
-  const num = (x) => (Number.isFinite(Number(x)) && Number(x) > 0 ? Number(x) : 0);
-  const v = {
-    duration: num(m.duration),
-    live: m.live === true,
-    height: num(m.height),
-    audio: m.audio === true,
-    began: num(m.began),
-    nextBegan: num(m.nextBegan),
-    alone: m.alone === true,
-  };
-  const r = playedChoice(playedCandidates(tab, frameId), v);
+  const r = playedChoice(playedCandidates(tab, frameId), playerFacts(m));
   if (r.several) return { several: r.several };
   if (!r.pick) return {};
   const c = r.pick;
@@ -3833,6 +3882,9 @@ const OPENED = {
   WMV: ["video/x-ms-wmv"],
   AVI: ["video/x-msvideo", "video/avi"],
   MKV: ["video/x-matroska"],
+  WEBM: ["video/webm"],
+  FLAC: ["audio/flac", "audio/x-flac"],
+  OPUS: ["audio/opus"],
 };
 // Drive opens an inline PDF here for its Print command. Keep the response in the viewer
 // before Chromium can turn it into an attachment, and through the normal capture callbacks.
@@ -4923,7 +4975,7 @@ async function videoTarget(m, page, sender) {
   // (`video-played`): goes as its `src`, a feed's or a post's too, with the page's title (the
   // only one there is for it).
   const played = playedItem(tab.id, m.played, sender.frameId || 0);
-  const src = file || (played ? played.url : "") || (post || feed || embedded ? "" : await streamFor(sender));
+  const src = file || (played ? played.url : "") || (post || feed || embedded ? "" : (await streamOver(m.over, sender)) || (await streamFor(sender)));
   if (!named && !src) return null;
   const own = named || page;
   return {
@@ -5064,6 +5116,8 @@ async function videoPick(m, sender) {
       ...(typeof m.subAuto === "boolean" ? { subAuto: m.subAuto } : {}),
       // The menu's Subtitles only (#2731).
       ...(m.subsOnly === true ? { subsOnly: true } : {}),
+      // Its Thumbnail only (#3524).
+      ...(m.thumbOnly === true ? { thumbOnly: true } : {}),
     },
     private: Boolean(tab.incognito),
   });
@@ -5143,6 +5197,11 @@ async function pageMessage(m, sender) {
   }
   // The bypass key held on a link: as the button went down, and at the click (page.js).
   if (m.type === "bypass" && typeof m.url === "string") {
+    // `held`: the page didn't know the chosen key yet, and says which were down.
+    if (Array.isArray(m.held)) {
+      const r = await storedRules();
+      if (!m.held.includes((r && r.bypassKey) || "Alt")) return { ok: true };
+    }
     // The same press says itself twice (`press` as the button goes down, then the click, whose
     // download may have come between them); another press on the same link, a double-click's
     // second too, is a new one, and lets its own download through.
@@ -5230,7 +5289,9 @@ async function pageMessage(m, sender) {
 
 async function popupMessage(m) {
   if (m.type === "state") {
-    const r = await refreshRules();
+    // Asked as the popup opens: right after the browser's start, the start's own question may be
+    // older than a setting just changed in MDM.
+    const r = await refreshRules(true);
     const { paused } = await ext.storage.local.get({ paused: false });
     const s = await readStatus();
     const { declined } = await ext.storage.local.get({ declined: null });
@@ -5261,13 +5322,13 @@ async function popupMessage(m) {
   }
   if (m.type === "exclude-site" && typeof m.host === "string" && m.host) {
     const reply = await native({ excludeSite: m.host });
-    await refreshRules();
+    await refreshRules(true);
     return { ok: Boolean(reply.ok) };
   }
   // The popup's Undo (#404): the site taken off the excluded sites again, as it was added.
   if (m.type === "include-site" && typeof m.host === "string" && m.host) {
     const reply = await native({ includeSite: m.host });
-    await refreshRules();
+    await refreshRules(true);
     return { ok: Boolean(reply.ok) };
   }
   // Are this site's downloads left to the browser by Options' excluded sites (#404), and is it

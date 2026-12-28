@@ -34,6 +34,10 @@ thread_local! {
 
 /// The active theme.
 pub fn current() -> &'static Theme {
+    #[cfg(test)]
+    if let Some(theme) = HERE.get() {
+        return theme;
+    }
     let generation = GENERATION.load(Ordering::Acquire);
     SEEN.with(|seen| {
         let (at, theme) = seen.get();
@@ -73,6 +77,24 @@ pub fn set(theme: Theme) {
     };
     *ACTIVE.write().unwrap_or_else(|e| e.into_inner()) = theme;
     GENERATION.fetch_add(1, Ordering::AcqRel);
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The theme a test chose for its own thread ([`set_here`]).
+    static HERE: Cell<Option<&'static Theme>> = const { Cell::new(None) };
+}
+
+/// Makes the built-in theme `id` the active one for this thread alone, whatever theme the tests
+/// beside it choose meanwhile; None: the one they all share again.
+#[cfg(test)]
+pub(crate) fn set_here(id: Option<&str>) {
+    HERE.set(id.map(|id| {
+        crate::palette::builtins()
+            .into_iter()
+            .find(|b| b.id == id)
+            .expect("a built-in theme")
+    }));
 }
 
 /// Makes the theme with this id the active one: a built-in, or a file in the themes folder
@@ -2539,7 +2561,7 @@ fn load_fonts(ctx: &egui::Context, all: bool) {
 /// Font's file, when one is chosen, leads every family in its place. Every family falls back to
 /// the system's font (Tahoma has no Armenian or Georgian), then to the script fonts for `code`
 /// (all with `all`).
-fn font_definitions(code: &str, all: bool) -> egui::FontDefinitions {
+pub(crate) fn font_definitions(code: &str, all: bool) -> egui::FontDefinitions {
     let mut defs = egui::FontDefinitions::default();
     // View → Font (#1489): the chosen file leads the regular families (a theme's own font,
     // Tahoma's, stays behind it); the computer's own font follows as a fallback, then the

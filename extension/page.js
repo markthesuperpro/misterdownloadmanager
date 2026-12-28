@@ -60,6 +60,8 @@
   let deleteHeld = false;
   let bypassMod = "altKey";
   let learnedKey = null;
+  // The rules have been read. Until then (a page just opened) `bypassMod` is only a guess.
+  let learned = false;
   let learnedAt = 0;
   let rulesAskedAt = 0;
   // The page was left (window lost focus or hidden): returning to it asks for the rules even if
@@ -154,6 +156,12 @@
   // Delete leaves every mouse modifier to the browser (Ctrl+click opens a new tab, and so on).
   const bypassHeld = (e) => (bypassMod ? Boolean(e[bypassMod]) : deleteHeld);
   const otherHeld = (e) => MODIFIERS.some((m) => m !== bypassMod && e[m]);
+  // A click before the rules are read: the keys held go along, and the background, which has the
+  // chosen one, decides.
+  const KEYS = { Ctrl: "ctrlKey", Alt: "altKey", Shift: "shiftKey" };
+  const keysHeld = (e) => [...Object.keys(KEYS).filter((k) => e[KEYS[k]]), ...(deleteHeld ? ["Delete"] : [])];
+  const mayBypass = (e) => (learned ? bypassHeld(e) : keysHeld(e).length > 0);
+  const sayBypass = (e, url, more = {}) => tell({ type: "bypass", url, ...more, ...(learned ? {} : { held: keysHeld(e) }) });
   const keysOf = (e) => ({
     button: e.button,
     ctrlKey: Boolean(e.ctrlKey),
@@ -170,6 +178,7 @@
   const learn = (rules) => {
     learnedKey = rules && rules.bypassKey;
     learnedAt = Date.now();
+    learned = true;
     bypassMod = modOf(learnedKey);
     dbg("page-learn", { key: learnedKey, bypassMod, at: learnedAt, capture: rules && rules.capture, opened: rules && rules.opened });
     // A refresh asked for by Delete's own keydown must not clear the Delete about to be clicked.
@@ -268,17 +277,19 @@
     });
   };
 
+  // The link a person's click (or press) is on, else null. Found on the event's path: for a link
+  // inside a web component (an open shadow root), `target` here is the component around it.
+  const anchorOf = (e) => (e.isTrusted && e.composedPath().find((n) => n instanceof Element && n.matches("a[href]"))) || null;
+
   // The web link a person's click (or press) is on, else null.
   const linkOf = (e) => {
-    if (!e.isTrusted || !(e.target instanceof Element)) return null;
-    const a = e.target.closest("a[href]");
+    const a = anchorOf(e);
     return a && /^https?:/i.test(a.href) ? a : null;
   };
 
   // A magnet link a person's click is on, else null.
   const magnetOf = (e) => {
-    if (!e.isTrusted || !(e.target instanceof Element)) return null;
-    const a = e.target.closest("a[href]");
+    const a = anchorOf(e);
     return a && /^magnet:\?/i.test(a.href) ? a : null;
   };
 
@@ -289,11 +300,11 @@
     // Back in the page after leaving: the button going down also asks for the rules, before the
     // click that follows.
     if (pageAway) askRulesSoon();
-    if (!bypassHeld(e) || e.button > 1) return;
+    if (!mayBypass(e) || e.button > 1) return;
     const a = linkOf(e);
     if (a) {
       dbg("press", keysOf(e));
-      tell({ type: "bypass", url: a.href, press: true });
+      sayBypass(e, a.href, { press: true });
     }
   };
 
@@ -321,7 +332,7 @@
       if (bypassMod !== "altKey") return;
       e.preventDefault();
       // Not trusted: `note` and `follow` leave this click alone.
-      tell({ type: "bypass", url: a.href }).then(() => a.click());
+      sayBypass(e, a.href).then(() => a.click());
       return;
     }
     if (!takesMagnets || MODIFIERS.some((m) => e[m])) return;
@@ -347,8 +358,8 @@
     const a = linkOf(e);
     if (!a) return;
     dbg("click", { phase: "note", type: e.type, defaultPrevented: e.defaultPrevented, ...keysOf(e) });
-    if (bypassHeld(e)) {
-      tell({ type: "bypass", url: a.href });
+    if (mayBypass(e)) {
+      sayBypass(e, a.href);
       return;
     }
     // A plain left click on a link: the download it starts is MDM's, also when a link was clicked

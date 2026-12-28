@@ -267,6 +267,9 @@ pub struct Settings {
     /// Its frame's width, dragged with its splitter.
     pub preview_width: u32,
     pub view: Option<crate::app::View>,
+    /// View → Toolbar (#2741): its buttons, their order and their look (toolbar.rs).
+    #[serde(deserialize_with = "crate::toolbar::or_standard")]
+    pub toolbar: crate::toolbar::Layout,
     /// View → Dark Mode support (IDM 6.37): follow Windows' dark app mode; off = always light.
     pub dark_mode_support: bool,
     /// View → Always dark (#60): dark whatever the system says (a desktop that reports no
@@ -318,6 +321,9 @@ pub struct Settings {
     pub launch_on_startup: bool,
     /// View → Language: a catalog's code (`ar`, `pt-br`…); `None` follows Windows.
     pub language: Option<String>,
+    /// View → Layout direction (#2741): windows laid out as the language is written, or always
+    /// left to right or right to left.
+    pub layout_direction: crate::direction::Layout,
     /// The language has been chosen once (in the installer's wizard or the first start's
     /// picker); until then the first start asks (langpick.rs).
     pub language_asked: bool,
@@ -359,6 +365,11 @@ pub struct Settings {
     /// closing quits). On by default, for existing lists too, in every copy. Only where a tray
     /// shows MDM's icon.
     pub close_to_tray: bool,
+    /// General: "Show the icon in the notification area" (View → Tray icon too). Off: MDM makes
+    /// no icon, and takes the one it has away at once; closing the window still keeps MDM running
+    /// with [`Settings::close_to_tray`] on, and starting MDM again shows the window. On by
+    /// default, for existing lists too.
+    pub tray_icon: bool,
     /// General (macOS): "Hide the Dock icon when closing the main window": hidden to the menu
     /// bar, MDM leaves the Dock too, while the menu bar shows its icon. Off by default (#1125:
     /// the Dock icon is the way back when the menu bar's icon is hidden or off).
@@ -433,7 +444,12 @@ pub struct Settings {
     pub speed_bits: bool,
     /// Save to: a folder per category (category label → folder); missing = the default.
     pub category_dirs: Vec<(String, String)>,
+    /// Save to → "Change folder for … category on last selected", for the categories with no
+    /// answer of their own in `category_change_folder` (every one, in settings saved before it).
     pub change_folder_on_last: bool,
+    /// The same option for the categories it was changed for (category label → on), as IDM keeps
+    /// it for each category ([`Settings::changes_folder`]).
+    pub category_change_folder: Vec<(String, bool)>,
     /// Save to → "Save every download in General's folder" (#1973): new downloads of every
     /// category go to General's folder ([`Settings::save_dir`]); the categories still sort the
     /// list. Off by default, and in settings saved before it.
@@ -455,14 +471,16 @@ pub struct Settings {
     /// taskbar, and doesn't take the focus. Only when `show_progress` is on; a list from before
     /// has neither it nor the choice: it opens normally.
     pub show_progress_minimized: bool,
-    /// The same dialog's "Stack download windows in a corner of the screen" (#3020): progress
-    /// and Download complete windows open in a stack in the bottom corner of the main window's
-    /// screen. Off, they open over the main window as before. On.
-    pub stack_download_windows: bool,
+    /// The same dialog's "Side by side in a corner of the screen" (#3020): progress and Download
+    /// complete windows open beside each other in the bottom corner of the main window's screen.
+    /// Off, they open over each other, a step apart. Off. (Up to 0.6.1 `stack_download_windows`
+    /// said it, on unless turned off: a new name, so that everyone starts with this default
+    /// once; the old one is among [`RETIRED`].)
+    pub download_windows_side_by_side: bool,
     /// Where the user last moved each kind of download window (#2728: "progress", "complete",
     /// "group-done"): its top left corner in screen pixels. The next window of that kind opens
-    /// there (inside the screen), stacked or not, after a restart too. A kind not listed opens in
-    /// the stack (or over the main window, the stack turned off).
+    /// there (inside the screen), side by side or not, after a restart too. A kind not listed opens
+    /// over the main window, or in the corner.
     pub download_window_places: Vec<(String, [i32; 2])>,
     /// The progress window's details (connections, segments; a torrent's tabs) as Show / Hide
     /// details last left them (#2759 in #2739): the next window opens so, after a restart too.
@@ -679,9 +697,15 @@ pub struct Settings {
     /// Torrent settings → "Watch this folder for .torrent files" (#2738): empty (the default):
     /// none. Each .torrent new there is added (`torrentwatch.rs`).
     pub torrent_watch_dir: String,
-    /// … "Add them without asking": straight to the Torrents folder, started, instead of Add
+    /// … "Add them without asking": straight away, as Watched folder... says, instead of Add
     /// torrent for each (off by default).
     pub torrent_watch_quiet: bool,
+    /// Watched folder...: where its torrents are saved (empty: the Torrents category's folder).
+    pub torrent_watch_save: String,
+    /// … added without starting them (they wait in the main queue), when added without asking.
+    pub torrent_watch_later: bool,
+    /// … what becomes of the .torrent once added (left where it is by default).
+    pub torrent_watch_after: crate::torrentwatch::After,
     /// Torrent settings → Banned peers (#2738): addresses torrents never connect to (a peer
     /// banned from a torrent's Peers tab lands here); empty by default.
     pub torrent_banned: Vec<String>,
@@ -851,7 +875,12 @@ pub struct Settings {
 
 /// Setting names no MDM reads any more (each says so where it was replaced): read into nothing,
 /// so the next save drops them and an import never carries them.
-pub const RETIRED: &[&str] = &["delete_files_too", "keep_private_downloads", "ftp_pasv"];
+pub const RETIRED: &[&str] = &[
+    "delete_files_too",
+    "keep_private_downloads",
+    "ftp_pasv",
+    "stack_download_windows",
+];
 
 fn without_retired<'de, D: serde::Deserializer<'de>>(
     d: D,
@@ -923,6 +952,7 @@ impl Default for Settings {
             show_categories: true,
             branches: [true, false, false, false],
             preview_pane: false,
+            toolbar: Default::default(),
             preview_width: crate::preview::DEFAULT_WIDTH,
             view: None,
             dark_mode_support: true,
@@ -941,6 +971,7 @@ impl Default for Settings {
             limits_warn: true,
             launch_on_startup: false,
             language: None,
+            layout_direction: Default::default(),
             language_asked: false,
             helpers_asked: false,
             category_folders_initialized: false,
@@ -953,6 +984,7 @@ impl Default for Settings {
             minimize_to_tray: true,
             tray_panel: true,
             close_to_tray: true,
+            tray_icon: true,
             hide_dock_on_close: false,
             keep_private_downloads: true,
             private_notice_shown: false,
@@ -976,6 +1008,7 @@ impl Default for Settings {
             speed_bits: false,
             category_dirs: Vec::new(),
             change_folder_on_last: true,
+            category_change_folder: Vec::new(),
             one_folder: false,
             url_history: Vec::new(),
             folder_history: Vec::new(),
@@ -984,7 +1017,7 @@ impl Default for Settings {
             show_start_dialog: true,
             show_progress: true,
             show_progress_minimized: false,
-            stack_download_windows: true,
+            download_windows_side_by_side: false,
             download_window_places: Vec::new(),
             progress_details: true,
             only_add_to_queue: false,
@@ -1062,6 +1095,9 @@ impl Default for Settings {
             torrent_extra_trackers: Vec::new(),
             torrent_watch_dir: String::new(),
             torrent_watch_quiet: false,
+            torrent_watch_save: String::new(),
+            torrent_watch_later: false,
+            torrent_watch_after: crate::torrentwatch::After::Keep,
             torrent_banned: Vec::new(),
             torrent_excluded: Vec::new(),
             torrent_create_folder: true,
@@ -1446,6 +1482,25 @@ impl Settings {
     /// changes: `cat` itself, or General with one folder for every download (#1973).
     pub fn folder_category(&self, cat: crate::model::Category) -> crate::model::Category {
         crate::model::folder_category(cat, self.one_folder)
+    }
+
+    /// Options → Save to → "Change folder for … category on last selected" for the category whose
+    /// folder a download of `cat` takes ([`Self::folder_category`]).
+    pub fn changes_folder(&self, cat: crate::model::Category) -> bool {
+        crate::model::changes_folder(
+            self.folder_category(cat),
+            self.change_folder_on_last,
+            &self.category_change_folder,
+        )
+    }
+
+    /// Set [`Self::changes_folder`] for that category alone.
+    pub fn set_changes_folder(&mut self, cat: crate::model::Category, on: bool) {
+        let key = self.folder_category(cat).key();
+        self.category_change_folder.retain(|(c, _)| *c != *key);
+        if on != self.change_folder_on_last {
+            self.category_change_folder.push((key.into_owned(), on));
+        }
     }
 
     /// The folder a download of `cat` was saved to becomes the folder its kind of download
@@ -2069,6 +2124,7 @@ pub fn share_video_settings(s: &Settings) {
     mdm_tools::video::set_chapters(s.video_chapters);
     mdm_tools::video::set_split_chapters(s.video_split_chapters);
     mdm_tools::video::set_cover(s.video_cover);
+    mdm_tools::video::set_interface_language(crate::i18n::code());
     // Shared at every frame: written only when it changed.
     if *SOUND_LANGUAGE.read().unwrap_or_else(|e| e.into_inner()) != s.video_sound_language {
         *SOUND_LANGUAGE.write().unwrap_or_else(|e| e.into_inner()) = s.video_sound_language.clone();
@@ -2346,21 +2402,33 @@ mod tests {
         assert!(again.show_progress && again.show_progress_minimized);
     }
 
-    /// #3020: download windows stack in a corner unless turned off; a settings file from before
-    /// has no word on it (on), and off is saved as off.
+    /// Download windows open over each other unless side by side is chosen. A settings file from
+    /// before has another name for it, on or off: everyone starts with the new default once, the
+    /// old name is gone with the next save (0.6.1, opening that file, then has its own default),
+    /// and what is chosen from then on stays.
     #[test]
-    fn download_windows_stack_until_turned_off() {
+    fn download_windows_open_over_each_other_until_side_by_side_is_chosen() {
         use super::Settings;
-        assert!(Settings::default().stack_download_windows);
-        let old: Settings =
-            serde_json::from_value(serde_json::json!({ "show_progress": true })).unwrap();
-        assert!(old.stack_download_windows);
+        assert!(!Settings::default().download_windows_side_by_side);
+        for old in [
+            serde_json::json!({ "show_progress": true }),
+            serde_json::json!({ "stack_download_windows": true }),
+            serde_json::json!({ "stack_download_windows": false }),
+        ] {
+            let read: Settings = serde_json::from_value(old.clone()).unwrap();
+            assert!(!read.download_windows_side_by_side, "{old}");
+            let saved = serde_json::to_value(&read).unwrap();
+            assert!(saved.get("stack_download_windows").is_none(), "{old}");
+        }
         let s = Settings {
-            stack_download_windows: false,
+            download_windows_side_by_side: true,
             ..Settings::default()
         };
-        let again: Settings = serde_json::from_value(serde_json::to_value(&s).unwrap()).unwrap();
-        assert!(!again.stack_download_windows);
+        let mut saved = serde_json::to_value(&s).unwrap();
+        // Saved in between by 0.6.1, which keeps the name it doesn't know and writes its own.
+        saved["stack_download_windows"] = true.into();
+        let again: Settings = serde_json::from_value(saved).unwrap();
+        assert!(again.download_windows_side_by_side);
     }
 
     /// #668: the User-Agent for links added by hand is the default browser's unless one is set.
@@ -2448,6 +2516,28 @@ mod tests {
         assert_eq!(s.category_dir(Category::Video, downloads), chosen);
         assert_ne!(s.category_dir(Category::Music, downloads), chosen);
         assert!(!s.keep_category_dir(Category::Video, chosen, downloads));
+    }
+
+    /// #3271: "Change folder for … category on last selected" is each category's own; settings
+    /// saved before it keep their one answer for every category, and with one folder for every
+    /// download it is General's.
+    #[test]
+    fn changing_the_folder_on_last_selected_is_each_categorys_own() {
+        use crate::model::Category;
+        let mut s: super::Settings =
+            serde_json::from_str(r#"{"change_folder_on_last":false}"#).unwrap();
+        assert!(!s.changes_folder(Category::Music) && !s.changes_folder(Category::Video));
+        s.set_changes_folder(Category::Music, true);
+        assert!(s.changes_folder(Category::Music));
+        assert!(!s.changes_folder(Category::Video));
+        let s2: super::Settings =
+            serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert!(s2.changes_folder(Category::Music) && !s2.changes_folder(Category::Video));
+        s.one_folder = true;
+        assert!(!s.changes_folder(Category::Music), "General's");
+        s.one_folder = false;
+        s.set_changes_folder(Category::Music, false);
+        assert!(s.category_change_folder.is_empty());
     }
 
     /// #1973: one folder for every download sends every category's new downloads to General's
@@ -3625,6 +3715,16 @@ pub(crate) mod sealed {
             let s: crate::settings::Settings =
                 serde_json::from_value(serde_json::json!({ "close_to_tray": false })).unwrap();
             assert!(!s.close_to_tray);
+        }
+
+        #[test]
+        fn the_tray_icon_shows_unless_turned_off() {
+            let s: crate::settings::Settings =
+                serde_json::from_value(serde_json::json!({})).unwrap();
+            assert!(s.tray_icon, "a list from before the option keeps its icon");
+            let off: crate::settings::Settings =
+                serde_json::from_value(serde_json::json!({ "tray_icon": false })).unwrap();
+            assert!(!off.tray_icon);
         }
 
         #[test]
