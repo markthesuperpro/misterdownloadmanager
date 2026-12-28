@@ -3883,7 +3883,17 @@ mod tests {
             pair.session.remove(&pair.hash, false).await.unwrap();
             if clicks == 2 {
                 // Complete, started by hand to share: stopped, it leaves the session.
-                std::fs::copy(pair.tmp.path().join("source/a.bin"), &file).unwrap();
+                // Fill the file MDM prepared rather than replacing the object its ownership
+                // ledger records. Opening without create keeps the same file identity.
+                let identity = crate::torrent_ownership::identity_at(&file).unwrap();
+                let bytes = std::fs::read(pair.tmp.path().join("source/a.bin")).unwrap();
+                let mut target = std::fs::OpenOptions::new()
+                    .write(true)
+                    .truncate(true)
+                    .open(&file)
+                    .unwrap();
+                std::io::Write::write_all(&mut target, &bytes).unwrap();
+                assert_eq!(crate::torrent_ownership::identity_at(&file).unwrap(), identity);
                 let run = start();
                 within(clicks, "shared", &|| run.snapshot().state == State::Done).await;
                 run.cancel();
