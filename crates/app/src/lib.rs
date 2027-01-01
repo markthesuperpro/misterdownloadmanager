@@ -24,11 +24,13 @@ mod deferred_rename;
 mod deleter;
 mod derive;
 mod dialogs;
+mod direction;
 mod diskwatch;
 mod dropread;
 mod droptarget;
 mod edition;
 mod errors;
+mod excludednames;
 mod extension;
 mod extractq;
 mod fileclip;
@@ -49,6 +51,7 @@ mod hold;
 mod hotkey;
 mod i18n;
 mod icons;
+mod infohash;
 mod interrupted;
 mod langpick;
 mod launch;
@@ -77,6 +80,8 @@ mod preview;
 mod progress;
 mod properties;
 mod queue;
+#[cfg(any(test, target_os = "macos"))]
+mod quicklook;
 mod quota;
 mod recent;
 mod refreshdlg;
@@ -113,12 +118,14 @@ mod startcheck;
 mod stats;
 mod statswin;
 mod store;
+mod swarm;
 mod sysprogress;
 // Off-screen test copies: pointer steps played into the main window (#2692's checks).
 mod testpointer;
 mod theme;
 mod themefile;
 mod themeicons;
+mod toolbar;
 mod torrent_ownership;
 mod torrent_rename;
 mod torrentdlg;
@@ -156,6 +163,7 @@ mod videodlg;
 mod videolookup;
 mod videoplace;
 mod wake;
+mod watchdlg;
 mod webmark;
 mod whereis;
 #[cfg(windows)]
@@ -509,42 +517,34 @@ pub enum Start {
     /// queues and the Scheduler running. It stays in the notification area once MDM's icon is
     /// there, or shows minimized if none comes (app.rs `at_login`, decided there alone).
     Session,
-    /// Started hidden by the browser host or a background caller ([`mdm_ipc::FROM_HOST`], #1333):
-    /// the main window is hidden, without marking an OS session login.
+    /// Started hidden by the browser host or a background caller ([`mdm_ipc::FROM_HOST`], #1333),
+    /// or again while the window was hidden (`renderer::start_again`): the main window is hidden,
+    /// without marking an OS session login.
     Hidden,
-    /// Started with the session where a window can't be hidden (a desktop with a dock or a
-    /// taskbar on Wayland): minimized.
+    /// Started again while the window was minimized ([`renderer::START_MINIMIZED`]): minimized.
     Minimized,
 }
 
 /// How a start shows the main window: `at_login` when the startup entry started it, `hidden`
-/// when started hidden from host, `can_hide` where a window can be hidden ([`can_hide`]).
-fn start_mode(at_login: bool, hidden: bool, can_hide: bool) -> Start {
-    match (at_login, hidden, can_hide) {
-        (true, _, true) => Start::Session,
-        (true, _, false) => Start::Minimized,
-        (false, true, true) => Start::Hidden,
-        (false, true, false) => Start::Minimized,
-        (false, false, _) => Start::Shown,
+/// when started hidden from host.
+fn start_mode(at_login: bool, hidden: bool) -> Start {
+    match (at_login, hidden) {
+        (true, _) => Start::Session,
+        (false, true) => Start::Hidden,
+        (false, false) => Start::Shown,
     }
 }
 
-/// Whether a window can be hidden here (`unix::can_hide_main_window`).
-fn can_hide() -> bool {
-    #[cfg(target_os = "linux")]
-    return unix::can_hide_main_window();
-    #[cfg(not(target_os = "linux"))]
-    true
-}
-
 /// Whether the main window can wait hidden in the notification area (Options' tooltip): a tray
-/// shows MDM's icon (Linux: a tray host is there, #59) and the window can be hidden.
+/// shows MDM's icon (Linux: a tray host is there, #59).
 pub fn can_start_in_tray() -> bool {
-    can_hide() && tray::available()
+    tray::available()
 }
 
 /// The desktop program (`main.rs`).
 pub fn main() -> std::process::ExitCode {
+    #[cfg(target_os = "linux")]
+    mdm_ipc::restore_env();
     // Setup's check that MDM can run here (#2544): before anything of the app starts, so it
     // opens no window and never touches the data folder.
     if selfcheck::asked() {
@@ -788,6 +788,7 @@ fn app() -> eframe::Result {
     // Its language and Options' subtitles: the menu's answers about found videos are given
     // from now on (before, they are `pending`, and the browser asks again).
     i18n::set_lang(loaded.settings.language.as_deref());
+    direction::set(loaded.settings.layout_direction);
     menu.lock().set_sub_pref(&loaded.settings.video_subs);
     // View → Interface size (#262), or MDM_ZOOM=2 (everything drawn twice as large: sharp 2×
     // screenshots, the windows' sizing at high display scaling). The window is made before the
@@ -859,9 +860,16 @@ fn app() -> eframe::Result {
         }
     }
     // Started with the session (#226) or from host (#1333): in the notification area, not in
-    // front, where a window can be hidden (Linux: known once the window system is chosen above,
-    // with the saved choice).
-    let start = start_mode(at_login, from_host, can_hide());
+    // front.
+    let start = match start_mode(at_login, from_host) {
+        // Started again while the window was minimized (a lost graphics card).
+        Start::Shown if args.iter().any(|a| a == renderer::START_MINIMIZED) => Start::Minimized,
+        start => start,
+    };
+    renderer::note_window(
+        matches!(start, Start::Session | Start::Hidden),
+        start == Start::Minimized,
+    );
     // Secrets from before (sealed, or kept as they were) go to the system's keychain now; the
     // list is saved with their references once it holds them (secrets.rs, #44).
     let _ = loaded.settings.for_disk();
@@ -932,7 +940,7 @@ fn app() -> eframe::Result {
         if start == Start::Session {
             tracing::info!("started with the session: hidden");
         } else {
-            tracing::info!("started from host: hidden");
+            tracing::info!("started from host, or again as it was: hidden");
         }
         viewport = viewport.with_visible(false);
     }
@@ -1203,15 +1211,13 @@ mod tests {
     }
 
     /// Started with the session (#226) or from host (#1333): hidden (the tray decided by
-    /// the app), or minimized where a window can't be hidden; a start by the user shows the window.
+    /// the app); a start by the user shows the window.
     #[test]
     fn a_start_with_the_session_waits_in_the_tray() {
-        assert_eq!(start_mode(true, false, true), Start::Session);
-        assert_eq!(start_mode(true, false, false), Start::Minimized);
-        assert_eq!(start_mode(false, true, true), Start::Hidden);
-        assert_eq!(start_mode(false, true, false), Start::Minimized);
-        assert_eq!(start_mode(false, false, true), Start::Shown);
-        assert_eq!(start_mode(false, false, false), Start::Shown);
+        assert_eq!(start_mode(true, false), Start::Session);
+        assert_eq!(start_mode(true, true), Start::Session);
+        assert_eq!(start_mode(false, true), Start::Hidden);
+        assert_eq!(start_mode(false, false), Start::Shown);
     }
 
     /// `--version` and `--help` alone print and end, as the command line's (#2650): they never

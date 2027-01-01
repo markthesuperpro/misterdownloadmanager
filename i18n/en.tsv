@@ -64,6 +64,10 @@
 #. tip beside the pointer while downloads are dragged onto a queue in the Categories pane: what letting go does; {queue} is the queue's name
 #. {n} = a number; {queue} = a queue name such as "Main queue" (keep the braces as they are)
 @plural	Move {n} download to {queue}|Move {n} downloads to {queue}	Move {n} download to {queue}|Move {n} downloads to {queue}
+#. count in the main window
+#. event log entry: a torrent got no data for {n} minutes (no peers, or none sending); it keeps looking, and its queue may start the next download meanwhile
+#. {n} = a number (keep the braces as they are)
+@plural	No data for {n} minute: it keeps looking for peers, and its queue may start the next download meanwhile|No data for {n} minutes: it keeps looking for peers, and its queue may start the next download meanwhile	No data for {n} minute: it keeps looking for peers, and its queue may start the next download meanwhile|No data for {n} minutes: it keeps looking for peers, and its queue may start the next download meanwhile
 #. count in a dialog box
 #. confirmation dialog for Delete Missing; {n} = number of missing completed list entries
 #. {n} = a number (keep the braces as they are)
@@ -104,11 +108,15 @@
 #. Import settings: above the list of changes; {n} is how many settings Apply changes
 #. {n} = a number (keep the braces as they are)
 @plural	This import changes {n} setting. Check it, then choose Apply.|This import changes {n} settings. Check them, then choose Apply.	This import changes {n} setting. Check it, then choose Apply.|This import changes {n} settings. Check them, then choose Apply.
+#. count in the Add torrent window
+#. Add torrent, a question: the torrent added is already in the download list, and the new .torrent or magnet link has {n} trackers the list's copy doesn't; answered with the Add trackers button
+#. {n} = a number (keep the braces as they are)
+@plural	This torrent is already in the download list. Add its {n} new tracker to it?|This torrent is already in the download list. Add its {n} new trackers to it?	This torrent is already in the download list. Add its {n} new tracker to it?|This torrent is already in the download list. Add its {n} new trackers to it?
 #. count in a dialog box
 #. the Turn off computer / Exit when done window: it waits until no download is still running or finishing (writing its file, being extracted…); {n} = how many are left
 #. {n} = a number (keep the braces as they are)
 @plural	Waiting for {n} download to finish.|Waiting for {n} downloads to finish.	Waiting for {n} download to finish.|Waiting for {n} downloads to finish.
-#. count in a dialog box
+#. count in the main window; count in a dialog box
 #. under the first failed downloads in the summary of a group of downloads: {n} more failed (Show in list shows them all)
 #. {n} = a number (keep the braces as they are)
 @plural	and {n} more|and {n} more	and {n} more|and {n} more
@@ -158,6 +166,10 @@
 #. Import download list is done: how many downloads were added to the list
 #. {n} = a number (keep the braces as they are)
 @plural	{n} download added to the list.|{n} downloads added to the list.	{n} download added to the list.|{n} downloads added to the list.
+#. count in phonedl.rs
+#. the phone's message after downloads and their files were deleted, with Undo
+#. {n} = a number (keep the braces as they are)
+@plural	{n} download and its file deleted|{n} downloads and their files deleted	{n} download and its file deleted|{n} downloads and their files deleted
 #. count in android.rs
 #. a notification's title over several downloads that completed at once; {n} = how many
 #. {n} = a number (keep the braces as they are)
@@ -170,9 +182,14 @@
 #. Import download list: downloads of the file that are already in the list (same address, same file): not added again
 #. {n} = a number (keep the braces as they are)
 @plural	{n} download is in the list already and stays as it is.|{n} downloads are in the list already and stay as they are.	{n} download is in the list already and stays as it is.|{n} downloads are in the list already and stay as they are.
-#. count in phonekit.rs
+#. count in phonedl.rs; count in phonekit.rs
+#. the phone's message after Pause all, with Undo
 #. {n} = a number (keep the braces as they are)
 @plural	{n} download paused|{n} downloads paused	{n} download paused|{n} downloads paused
+#. count in phonedl.rs
+#. the phone's message after downloads were removed from the list, with Undo
+#. {n} = a number (keep the braces as they are)
+@plural	{n} download removed|{n} downloads removed	{n} download removed|{n} downloads removed
 #. count in listbackup.rs
 #. Export download list saved the file; {n} = how many downloads; {file} = the file's name
 #. {n} = a number (keep the braces as they are)
@@ -214,6 +231,10 @@
 #. in a download's log, after extracting
 #. {n} = a number (keep the braces as they are)
 @plural	{n} file had the name of a file there already and was numbered|{n} files had the name of a file there already and were numbered	{n} file had the name of a file there already and was numbered|{n} files had the name of a file there already and were numbered
+#. count in excludednames.rs
+#. event log entry of a torrent added without asking (an RSS rule, the watched folder, a magnet link): {n} of its files have a name listed in Add torrent → Excluded names and are not downloaded
+#. {n} = a number (keep the braces as they are)
+@plural	{n} file left out: its name is in Excluded file names|{n} files left out: their names are in Excluded file names	{n} file left out: its name is in Excluded file names|{n} files left out: their names are in Excluded file names
 #. count in filetreeview.rs; count in phonefiletree.rs
 #. the phone's torrent files: how many files the search and the kind filter show
 #. {n} = a number (keep the braces as they are)
@@ -321,6 +342,10 @@
 #. Link grabber's Source line: a Google Drive folder's ({package}: its name) items that aren't files to download (Google Forms, shortcuts, Google Sites) are left out; {n} how many
 #. {n} = a number (keep the braces as they are)
 @plural	{package}: {n} item left out, a Google Form, shortcut or Site isn't a file|{package}: {n} items left out, Google Forms, shortcuts and Sites aren't files	{package}: {n} item left out, a Google Form, shortcut or Site isn't a file|{package}: {n} items left out, Google Forms, shortcuts and Sites aren't files
+#. count in the Link grabber window
+#. Link grabber, a Hugging Face repository's or GitHub release's status (the cell's hover tip): the site ({site}: "Hugging Face", "GitHub") lets only so many requests through from a computer without an account; {n} minutes to wait
+#. {site} = a web site's name such as "example.com"; {n} = a number (keep the braces as they are)
+@plural	{site} lets only so many requests through without an account: try again in {n} minute.|{site} lets only so many requests through without an account: try again in {n} minutes.	{site} lets only so many requests through without an account: try again in {n} minute.|{site} lets only so many requests through without an account: try again in {n} minutes.
 #. count in cnl.rs
 #. Click'n'Load window: {site} is a web site's name such as "example.com"
 #. {site} = a web site's name such as "example.com"; {n} = a number (keep the braces as they are)
@@ -380,10 +405,6 @@
 #. a torrent's files, right-click menu: give the highlighted files (and folders) a high download priority
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 	&High	&High
-#. message or event log entry in the main window
-#. View menu: a check item; mini mode, a small window of the running downloads that can stay while the main window is hidden
-#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
-	&Mini mode	&Mini mode
 #. button in the Scheduler window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 	&New queue	&New queue
@@ -427,7 +448,7 @@
 #. text in settingsnames.rs
 #. Import settings: a text setting that is empty
 	(empty)	(empty)
-#. text in settingsnames.rs
+#. text in settingsnames.rs; text in the Customize toolbar window
 #. Import settings: a list setting that holds nothing (no folders, no sites)
 	(none)	(none)
 #. text in settingsnames.rs
@@ -438,7 +459,7 @@
 	(separate by spaces; * matches anything)	(separate by spaces; * matches anything)
 #. text in the Options window; text in phoneoptions.rs
 	(separate names by spaces)	(separate names by spaces)
-#. text in rssdlg.rs
+#. text in rssdlg.rs; text in settingsnames.rs; text in the Add torrent window; text in watchdlg.rs
 #. RSS feeds window, Download rules: shown in the empty Save to box
 	(the Torrents category's folder)	(the Torrents category's folder)
 #. text in remote.rs
@@ -487,6 +508,9 @@
 #. message or event log entry in the main window
 #. the phone's empty Failed filter: under its title
 	A download that fails shows here, with Retry.	A download that fails shows here, with Retry.
+#. text in rssdlg.rs
+#. RSS feeds window: what was typed as a feed's address isn't an http(s) address
+	A feed's address starts with http:// or https://	A feed's address starts with http:// or https://
 #. text in phoneforms.rs
 #. Move/Rename on a phone: a file name typed with a slash in it
 	A file name can't hold / or \\	A file name can't hold / or \\
@@ -497,7 +521,7 @@
 #. a torrent through a debrid service: one of its files has a name that would be written outside its folder; nothing was written. {name} the file's name as the service gave it
 #. {name} = a file name (keep the braces as they are)
 	A file of this torrent can't be saved safely: {name}	A file of this torrent can't be saved safely: {name}
-#. text in a dialog box
+#. text in a dialog box; text in phoneforms.rs
 #. the phone's "file already exists" sheet, under the file's path
 	A file with this name is already in this folder.	A file with this name is already in this folder.
 #. text in a dialog box
@@ -519,10 +543,10 @@
 #. text in the settings
 #. Options → DNS: the NextDNS configuration ID typed isn't one
 	A NextDNS configuration ID is six letters and digits (0-9, a-f).	A NextDNS configuration ID is six letters and digits (0-9, a-f).
-#. text in the Download video window; text in videophone.rs
+#. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
 #. why "Embed chapters" (and the subtitles) are greyed in Download video: only a part of the video is downloaded, and its chapters and subtitles would be the whole video's
 	A part is saved without the video's chapters and subtitles	A part is saved without the video's chapters and subtitles
-#. text in the Download video window
+#. tooltip (why a control is greyed) in the Download video window
 #. why Part is greyed in Download video: the page is a playlist, whose videos are downloaded whole
 	A playlist's videos are downloaded whole	A playlist's videos are downloaded whole
 #. text in crashui.rs
@@ -581,6 +605,9 @@
 #. text in phonesystem.rs
 #. the phone's dialog: a time typed wrong; HH:MM is how to type it
 	A time as HH:MM	A time as HH:MM
+#. text in watchdlg.rs
+#. Torrent settings → Watched folder, under "Once added, the .torrent file"
+	A torrent already in the list counts as added. A .torrent file you don't add stays as it is.	A torrent already in the list counts as added. A .torrent file you don't add stays as it is.
 #. text in the download list (sizes, speeds, status)
 #. why a torrent that isn't finished can't be moved or renamed: the torrent engine writes its pieces into the files where they are
 	A torrent can be moved once it's finished: until then the torrent engine writes its pieces where they are	A torrent can be moved once it's finished: until then the torrent engine writes its pieces where they are
@@ -599,7 +626,7 @@
 #. text in archtest.rs
 #. why a split archive (in several files, its volumes) isn't tested yet, in "{name} isn't complete ({why})": one of its files isn't downloaded yet
 	a volume of it isn't there yet	a volume of it isn't there yet
-#. text in the Download video window; text in videophone.rs
+#. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
 #. why the thumbnail-as-cover checkbox is greyed in Download video: the choice is the site's sound in a WebM file, which can't hold a picture
 	A WebM file can't hold a cover: choose M4A, MP3, Opus or FLAC	A WebM file can't hold a cover: choose M4A, MP3, Opus or FLAC
 #. text in netcheck.rs
@@ -625,7 +652,7 @@
 #. the phone's summary card: the time the running downloads still need, "about 24 min left"
 #. {time} = a time of day (keep the braces as they are)
 	about {time} left	about {time} left
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. Options → Archives → Link grabber check box: Click'n'Load, a link site's button that sends its links to a program on this computer (port 9666, as JDownloader)
 	Accept Click'n'Load from web pages (port 9666)	Accept Click'n'Load from web pages (port 9666)
 #. text in phoneoptions.rs
@@ -649,10 +676,11 @@
 #. text in phonebrowser.rs
 #. the phone's browser: the shield before the block lists are there
 	Ad blocking starts soon	Ad blocking starts soon
-#. text in batchphone.rs; text in phoneoptions.rs; text in remote.rs
+#. text in batchphone.rs; text in phoneoptions.rs; text in remote.rs; text in the Customize toolbar window
 #. the phone's Batch download: its button while the pattern makes no file
 #. verb: a form's button that adds what it was filled with
 #. remote control page (on a phone): button: add the download
+#. button, Customize toolbar: puts the button chosen in the left list on the toolbar
 	Add	Add
 #. text in phonetorrent.rs; text in a download's progress window
 #. a torrent's Peers tab, right-click menu: opens a window to type peers' addresses to connect to
@@ -762,18 +790,16 @@
 #. text in pagefiles.rs
 #. Add URL window: the check box under the address; when ticked, OK reads the web page at the address and lists the files linked from it to pick from, instead of downloading the page itself
 	Add the page's files instead of the page	Add the page's files instead of the page
-#. text in settingsnames.rs; text in the Add torrent window
+#. text in settingsnames.rs; checkbox in the Add torrent window; text in the Add torrent window
 #. Torrent settings: add the trackers of a public tracker list (its address in the box below) to torrents that aren't private, so they find more peers
 	Add the trackers of this public list to public torrents:	Add the trackers of this public list to public torrents:
 #. text in videophone.rs
 #. button of the question before a playlist adds many downloads: add them
 	Add them	Add them
-#. text in settingsnames.rs
+#. text in settingsnames.rs; checkbox in the Add torrent window; text in the Add torrent window
+#. Torrent settings, under the watched folder: add its .torrent files straight away instead of opening Add torrent for each
 	Add them without asking	Add them without asking
-#. text in the Add torrent window
-#. Torrent settings, under the watched folder: add its .torrent files straight away (every file, to the Torrents folder, started) instead of opening Add torrent for each
-	Add them without asking (every file, to the Torrents folder)	Add them without asking (every file, to the Torrents folder)
-#. text in rssdlg.rs
+#. checkbox in rssdlg.rs; text in the Add torrent window; checkbox in watchdlg.rs
 #. RSS feeds window, Download rules: add the torrents to the list without starting them
 	Add them without starting them	Add them without starting them
 #. text in the Batch download window
@@ -790,9 +816,9 @@
 	Add to queue:	Add to queue:
 #. message or event log entry in the main window; window title in the Add torrent window; text in torrentphone.rs
 	Add torrent	Add torrent
-#. text in the Add torrent window; text in torrentphone.rs
-#. Add trackers window title
+#. button in the Add torrent window; text in the Add torrent window; text in torrentphone.rs
 #. Add torrent, a button: add the new trackers to the torrent already in the download list
+#. Add trackers window title
 	Add trackers	Add trackers
 #. text in the Add torrent window
 #. Add torrent: under "Already in the download list"; "Add trackers" is the button: use its translation
@@ -987,7 +1013,7 @@
 	Also attach the crash data (.dmp): it may hold addresses, cookies and passwords	Also attach the crash data (.dmp): it may hold addresses, cookies and passwords
 #. text in a dialog box
 	Also delete the file from disk	Also delete the file from disk
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. Options → Remote → aria2 RPC check box: also take calls from other devices, on the addresses chosen in Remote's "Listen on"
 	Also from the local network (Remote's Listen on)	Also from the local network (Remote's Listen on)
 #. text in listbackup.rs
@@ -1001,11 +1027,10 @@
 #. text in the settings
 #. Options → General → Keys: the Alt key (Option on a Mac), held while clicking a link to leave its download to the browser
 	Alt	Alt
-#. text in requestedit.rs
+#. checkbox in requestedit.rs
 #. Site rule: check box; on, MDM connects the way a browser does from the first request to these sites, instead of only after a site turned it away ("this site lets only browsers through")
 	Always connect the way a browser does	Always connect the way a browser does
-#. message or event log entry in the main window; text in settingsnames.rs
-#. View menu: a check item; dark mode on, whatever the system's setting
+#. text in settingsnames.rs
 	Always dark	Always dark
 #. button in a dialog box
 	Always for this site	Always for this site
@@ -1201,9 +1226,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Austria	Austria
-#. checkbox in the Options window; text in the Options window; text in settingsnames.rs
-#. Options → Download panels → Button size: the round button in a feed and over a small video, the button with its words over a big one (the default)
+#. text in direction.rs; checkbox in the Options window; text in the Options window; text in settingsnames.rs
 #. checkbox: the User-Agent is the default browser's, which MDM finds itself
+#. Options → Download panels → Button size: the round button in a feed and over a small video, the button with its words over a big one (the default)
 	Automatic	Automatic
 #. text in remote.rs
 #. remote control page (on a phone): category choice: the category follows the file's type
@@ -1219,6 +1244,9 @@
 #. text in settingsnames.rs
 #. Import settings: the local automation API (status queries over MDM's command channel)
 	Automation API	Automation API
+#. text in the Customize toolbar window
+#. Customize toolbar: over the list of the buttons that are not on the toolbar
+	Available buttons	Available buttons
 #. text in a download's Properties window; text in statswin.rs
 #. Statistics window, Where from: the column of a site's average speed
 	Average speed	Average speed
@@ -1283,6 +1311,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Bermuda	Bermuda
+#. text in settingsnames.rs; text in the Customize toolbar window
+#. Customize toolbar: where a button's text is
+	Beside the icons	Beside the icons
 #. text in playlistdlg.rs
 #. a quality in Download video for a whole playlist: each video's best
 	Best quality	Best quality
@@ -1391,6 +1422,15 @@
 #. text in the Options window; text in settingsnames.rs
 #. Options → Download panels: the size of the download button over videos, chosen under it (Automatic / Full / Compact)
 	Button size:	Button size:
+#. text in settingsnames.rs
+#. Import settings: Toolbar: where a button's text is (Under the icons, Beside the icons, No text)
+	Button text	Button text
+#. text in settingsnames.rs
+#. Import settings: Toolbar: the buttons it shows, by name
+	Buttons	Buttons
+#. text in the Customize toolbar window
+#. Customize toolbar: over the list of the buttons the toolbar shows, in their order
+	Buttons on the toolbar	Buttons on the toolbar
 #. message or event log entry in the main window
 	by batch download	by batch download
 #. text in statswin.rs
@@ -1422,7 +1462,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Canada	Canada
-#. text in android/notices.rs; text in android/selfupdate.rs; button in the Batch download window; text in batchphone.rs; button in categories.rs; text in the Checksum window; button in a dialog box; text in a dialog box; button in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in the Options window; text in phonebrowser.rs; text in phonedl.rs; text in phonekit.rs; text in phonesettings.rs; text in phoneupdate.rs; text in a download's progress window; button in the Refresh download address window; text in remote.rs; button in the Scheduler window; button in sharelimits.rs; text in sharelimits.rs; button in softgl.rs; button in the Add torrent window; button in torrentfiles.rs; text in torrentphone.rs; button in traypanel.rs; text in the Download video window; text in zipphone.rs; text in zippreview.rs
+#. text in android/notices.rs; text in android/selfupdate.rs; button in the Batch download window; text in batchphone.rs; button in categories.rs; text in the Checksum window; button in a dialog box; text in a dialog box; button in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window); button in the Find window; button in gallerydlg.rs; text in the Link grabber window; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; button in the Options window; text in phonebrowser.rs; text in phonedl.rs; text in phonekit.rs; text in phonesettings.rs; text in phoneupdate.rs; text in a download's progress window; button in the Refresh download address window; text in remote.rs; button in the Scheduler window; button in sharelimits.rs; text in sharelimits.rs; button in softgl.rs; button in the Customize toolbar window; button in the Add torrent window; button in torrentfiles.rs; text in torrentphone.rs; button in traypanel.rs; text in the Download video window; button in watchdlg.rs; text in zipphone.rs; text in zippreview.rs
 #. button: stop downloading the update
 #. the phone's browser: a button, cancel
 	Cancel	Cancel
@@ -1532,7 +1572,7 @@
 #. text in rssdlg.rs
 #. RSS feeds window, at the bottom: "Check feeds every [30] minutes"
 	Check feeds every	Check feeds every
-#. window title in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in helpers.rs; text in helpersphone.rs; text in phoneoptions.rs; text in phoneupdate.rs; text in settingsnames.rs
+#. window title in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in helpers.rs; text in helpersphone.rs; text in phoneoptions.rs; text in phoneupdate.rs; text in settingsnames.rs
 #. Helpers: button: look for newer versions of MDM's own helpers now, and install them
 	Check for updates	Check for updates
 #. checkbox in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in phoneupdate.rs
@@ -1753,6 +1793,9 @@
 #. text in phonesystem.rs
 #. the phone's queue page: when the queue is done, the app closes
 	Close the app	Close the app
+#. message or event log entry in the main window
+#. the notice shown as the user turns off MDM's icon in the notification area (system tray), while closing the window keeps MDM running
+	Closing the window keeps MDM running, without an icon. Start MDM again to bring the window back, or choose Tasks → Exit to quit.	Closing the window keeps MDM running, without an icon. Start MDM again to bring the window back, or choose Tasks → Exit to quit.
 #. text in a dialog box
 #. Certificate warning: the certificate's subject Common Name (CN)
 	CN: {cn}	CN: {cn}
@@ -1804,7 +1847,7 @@
 	Connect as a browser does	Connect as a browser does
 #. text in phonesettings.rs; text in settingsnames.rs
 	Connect over uTP too	Connect over uTP too
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings: uTP, BitTorrent over UDP, which many peers use (more peers, often faster)
 	Connect over uTP too (UDP)	Connect over uTP too (UDP)
 #. text in extension.rs; text in phone.rs
@@ -1821,10 +1864,11 @@
 #. text in phonekit.rs; text in a download's progress window
 #. the trailing ... means it is still going on: keep it
 	Connecting...	Connecting...
-#. text in the Options window; text in phone.rs; text in phonebrowser.rs; text in phonesettings.rs; text in the Add torrent window
+#. text in the Options window; text in phone.rs; text in phonebrowser.rs; text in phonesettings.rs; text in a download's progress window; text in the Add torrent window
 #. tab title: connection settings
 #. the phone's Home page: the network the phone is on
 #. the phone's browser, the lock's sheet: the connection's protocol and cipher ("TLSv1.3 · TLS_AES_128_GCM_SHA256")
+#. column title: how the connection to the peer is made; its cells say TCP or uTP, then encrypted or incoming when it is
 #. Torrent settings: tab title: how other peers reach MDM (incoming connections, port, proxy)
 	Connection	Connection
 #. text in phonebrowser.rs
@@ -1833,7 +1877,7 @@
 #. text in phonebrowser.rs
 #. the phone's browser: the security indicator: the page came over HTTPS
 	Connection is secure	Connection is secure
-#. text in a download's Properties window
+#. window title in a download's Properties window; text in a download's Properties window
 #. window title: a download's own request settings (User-Agent, headers, connections, proxy), from File Properties → Connection...
 	Connection settings	Connection settings
 #. text in the Options window; text in phoneoptions.rs
@@ -1874,6 +1918,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Cook Islands	Cook Islands
+#. text in settingsnames.rs
+#. Import settings: a site rule's box: its Cookie and Authorization headers go on to http addresses that a secure (https) page or link leads to
+	Cookie and Authorization on to unprotected (http) addresses	Cookie and Authorization on to unprotected (http) addresses
 #. text in settingsnames.rs
 #. Import settings: Options → Sites Logins → Cookies for video sites: the cookie file chosen
 	Cookie file for video sites	Cookie file for video sites
@@ -1963,6 +2010,9 @@
 #. in a download's log: {name} is the archive's file name, {why} the reason it wasn't tested (as after "Couldn't extract {name}: ")
 #. {name} = a file name (keep the braces as they are)
 	Couldn't test {name}: {why}	Couldn't test {name}: {why}
+#. text in a download's progress window
+#. column title: the country a torrent's peer is in, its flag before its name
+	Country	Country
 #. text in phonesystem.rs
 #. the phone's crash report page's title
 	Crash report	Crash report
@@ -1999,6 +2049,9 @@
 	Customize MDM Download panels in browsers	Customize MDM Download panels in browsers
 #. text in the Options window
 	Customize MDM menu items in context menu of browsers	Customize MDM menu items in context menu of browsers
+#. window title in the Customize toolbar window
+#. title of the window where the main toolbar's buttons are chosen and put in order
+	Customize toolbar	Customize toolbar
 #. text in videophone.rs
 #. the phone's Download video page, Only a part: how the part is cut (quick or exact)
 	Cut	Cut
@@ -2208,7 +2261,7 @@
 	Don't send	Don't send
 #. option (radio button) in the Options window
 	Don't show	Don't show
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. checkbox, Options → Downloads: Download complete and MDM's other windows that open by themselves wait while a full-screen game, app or video, a presentation or the locked screen is on, and show when the user is back
 	Don't show pop-ups while a full-screen app or presentation is running	Don't show pop-ups while a full-screen app or presentation is running
 #. checkbox in a dialog box; text in a dialog box
@@ -2270,7 +2323,7 @@
 #. text in phonebrowser.rs
 #. the phone's browser: an image's long-press sheet: download it with MDM
 	Download image	Download image
-#. text in the Add torrent window; text in torrentphone.rs
+#. checkbox in the Add torrent window; text in torrentphone.rs
 #. Add torrent, a checkbox: download the files from their start, to watch a video while it downloads
 	Download in order	Download in order
 #. text in the Link grabber window
@@ -2322,9 +2375,6 @@
 #. Import settings: a download's progress window opens with its details (connections, segments) shown, as Show details / Hide details last left it
 	Download progress: show details	Download progress: show details
 #. text in settingsnames.rs
-#. Import settings: download windows (progress, Download complete) open stacked in a corner of the screen
-	Download progress: stack in a corner	Download progress: stack in a corner
-#. text in settingsnames.rs
 #. Import settings: a download's progress window opens minimized, on the taskbar
 	Download progress: start minimized	Download progress: start minimized
 #. text in rssdlg.rs
@@ -2352,6 +2402,9 @@
 #. text in helpers.rs
 #. the headline of the first start's helpers window
 	Download videos from YouTube and 1,000+ sites	Download videos from YouTube and 1,000+ sites
+#. text in settingsnames.rs
+#. Import settings: download windows (progress, Download complete) open side by side in a corner of the screen, not over each other
+	Download windows: side by side in a corner	Download windows: side by side in a corner
 #. text in the Download video window
 #. the phone's Download video page: its go button; {choice} the quality ("1080p") or the sound's kind, {size} its size
 #. {size} = a file size such as "4.2 MB" (keep the braces as they are)
@@ -2483,6 +2536,9 @@
 #. message or event log entry in the main window
 #. a download's note: its file was dragged out of the download list and moved to that folder
 	Dragged out of the list and moved to {folder}	Dragged out of the list and moved to {folder}
+#. text in phonebrowser.rs
+#. the phone's browser's settings: a switch; the graphics chip = the phone's GPU
+	Draw pages without the graphics chip	Draw pages without the graphics chip
 #. message or event log entry in the main window
 #. in Import, where the addresses came from: dragged onto the window
 	Dropped links	Dropped links
@@ -2498,6 +2554,9 @@
 #. text in the Options window; text in settingsnames.rs
 #. Options → Regional → Videos' sound: the first choice, each video's own sound (the language it was made in), the default
 	Each video's original	Each video's original
+#. text in the Download video window
+#. in the Subtitles list of Download video for a whole playlist: each video's subtitles in the language that video is spoken in
+	Each video's own language	Each video's own language
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Ecuador	Ecuador
@@ -2529,7 +2588,7 @@
 	El Salvador	El Salvador
 #. button in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Email	Email
-#. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Download video window; text in the Download video window; text in videophone.rs
+#. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Download video window; text in videophone.rs
 #. checkbox in Download video: the chapters a video's page lists (YouTube's, for one) go into the video file, where players show them and skip between them
 	Embed chapters	Embed chapters
 #. text in gallerydlg.rs
@@ -2542,10 +2601,9 @@
 #. a download's Connection settings on a phone, the connections dialog's label: left empty, Options' number applies
 #. {n} = a number (keep the braces as they are)
 	empty: {n}, as in Options	empty: {n}, as in Options
-#. text in a download's progress window; text in torrent downloads
-#. column title (narrow): whether the connection to the peer is encrypted (#2654); its cells say Yes or nothing
-#. a torrent's Peers tab: the connection to this peer is encrypted (its program unknown)
-	Encrypted	Encrypted
+#. text in swarm.rs
+#. a torrent's Peers tab, the Connection column: the connection to this peer is encrypted (after its protocol: "uTP · encrypted")
+	encrypted	encrypted
 #. text in phonesettings.rs; text in settingsnames.rs; text in the Add torrent window
 #. Torrent settings: the caption before the encryption choice (connections to peers encrypted or not)
 	Encryption:	Encryption:
@@ -2616,6 +2674,9 @@
 #. text in listbackup.rs
 #. Import download list: every download of the file is in the list already (same address, same file), so there is nothing to add
 	Every download in this file is in your list already.	Every download in this file is in your list already.
+#. text in excludednames.rs
+#. why a torrent wasn't added without asking: every one of its files has a name listed in Add torrent → Excluded names
+	every file of it is an excluded name	every file of it is an excluded name
 #. text in the Options window; text in settingsnames.rs
 #. Options → Remote → Listen on: the default: each of the computer's private local network addresses (never one the internet reaches)
 	Every local network address	Every local network address
@@ -2635,6 +2696,9 @@
 	Example:	Example:
 #. text in the Options window; text in phoneoptions.rs
 	Exceptions:	Exceptions:
+#. text in phonefiletree.rs
+#. a torrent file in place of its download priority: not downloaded, because its name is in the user's list of excluded file names (Add torrent → Excluded names)
+	Excluded	Excluded
 #. text in settingsnames.rs; text in the Add torrent window; text in torrentphone.rs
 #. Import settings: Add torrent: the file names whose files start unticked (*.lnk, *.exe)
 #. Excluded names window title (Add torrent → Excluded names...)
@@ -2645,7 +2709,7 @@
 #. text in the tray icon's menu
 #. verb: quit the app
 	Exit	Exit
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. checkbox, Options → Downloads (#2487): MDM exits once every download is finished
 	Exit MDM when all downloads finish	Exit MDM when all downloads finish
 #. checkbox in a download's progress window; checkbox in the Scheduler window
@@ -2667,7 +2731,7 @@
 	Expired	Expired
 #. message or event log entry in the main window; text in the Options window
 	Export	Export
-#. text in the Options window
+#. window title in the Options window
 #. window title: Options → Export / Import...: the settings saved to a file or copied as text, and brought back
 	Export / Import settings	Export / Import settings
 #. text in the Options window
@@ -2865,7 +2929,7 @@
 #. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Add torrent window
 #. Torrent settings: local peer discovery
 	Find peers on the local network	Find peers on the local network
-#. text in phonesettings.rs; text in settingsnames.rs; text in the Add torrent window
+#. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Add torrent window
 #. Torrent settings: the DHT, the network peers use to find each other
 	Find peers through the DHT	Find peers through the DHT
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
@@ -2947,8 +3011,8 @@
 #. Snooze menu of the Download complete window: show no Download complete window for this long
 	For 8 hours	For 8 hours
 #. text in the Add torrent window
-#. Excluded names: under the box; they apply to every torrent added from now on, RSS rules included
-	For every torrent added from now on; RSS rules leave these files out.	For every torrent added from now on; RSS rules leave these files out.
+#. Excluded names: under the box; they apply to every torrent added from now on, also those added without the Add torrent window (RSS rules, the watched folder, magnet links from Link grabber or a phone)
+	For every torrent added from now on, also those added without asking.	For every torrent added from now on, also those added without asking.
 #. text in the Batch download window
 #. {address} = an example web address with a * in the file name
 	For example:  {address}	For example:  {address}
@@ -3162,6 +3226,12 @@
 #. text in torrent downloads
 #. a torrent's sharing in its progress window, while it downloads: it goes on after the download finishes, until the share ratio {ratio} (e.g. 1.00)
 	Goes on after the download finishes, until a share ratio of {ratio}	Goes on after the download finishes, until a share ratio of {ratio}
+#. text in settingsnames.rs; text in torrentwatch.rs
+#. Torrent settings → Watched folder, "Once added, the .torrent file" (Windows)
+	Goes to the Recycle Bin	Goes to the Recycle Bin
+#. text in settingsnames.rs; text in torrentwatch.rs
+#. Torrent settings → Watched folder, "Once added, the .torrent file" (macOS, Linux)
+	Goes to the Trash	Goes to the Trash
 #. text in errors.rs
 #. a download's error; {message} = Google Drive's own explanation, in the language Google chose (often: too many people downloaded the file lately)
 	Google Drive won't give this file now: {message} (signing in to Google in your browser often helps; otherwise, try again later)	Google Drive won't give this file now: {message} (signing in to Google in your browser often helps; otherwise, try again later)
@@ -3243,7 +3313,7 @@
 #. View menu: hides the pane beside the download list that shows the selected download's picture and details
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 	Hide &preview pane	Hide &preview pane
-#. text in the Link grabber window; text in grabberphone.rs
+#. checkbox in the Link grabber window; text in grabberphone.rs
 #. Link grabber check box, ticked when it opens: the pictures shown on the browser's page (its images, not links to pictures), which "Download all links" sends with the links, are not shown
 	Hide images located on this web page	Hide images located on this web page
 #. button in a download's progress window
@@ -3303,10 +3373,10 @@
 #. text in the Scheduler window
 #. link after why the computer can't be woken (Linux, macOS): opens the guide's page that shows how an administrator can allow it
 	How to allow it	How to allow it
-#. button in the Options window; text in the Download video window; text in videolookup.rs
+#. button in the Options window; text in the Download video window; text in videolookup.rs; text in standard windows
 #. button in Test browser integration: open the help page's section for the problem
-#. link after the note that a failed video look-up used the system's yt-dlp: opens the help page that explains how MDM updates its own helpers
-#. link in the browser's video menu, after the note that a failed look-up used the system's yt-dlp: opens the help page that explains how MDM updates its own helpers
+#. link after the note that a failed video look-up used the system's yt-dlp, or one the person picked: opens the help page that explains how MDM updates its own helpers
+#. link in the browser's video menu, after the note that a failed look-up used the system's yt-dlp, or one the person picked: opens the help page that explains how MDM updates its own helpers
 	How to fix it	How to fix it
 #. text in the Download video window; text in videolookup.rs; text in videophone.rs
 #. link after the note that YouTube needs a JavaScript runtime: opens the help page that says how to install Node.js or Deno
@@ -3324,11 +3394,14 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Iceland	Iceland
+#. text in the Customize toolbar window
+#. Customize toolbar: before the choice Large / Small, the size of the toolbar's icons
+	Icons:	Icons:
 #. text in the Options window; text in settingsnames.rs
 	If a duplicate download link is added:	If a duplicate download link is added:
 #. text in the Options window
 	If existing file is complete, show download complete dialog; otherwise resume it.	If existing file is complete, show download complete dialog; otherwise resume it.
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. Options → DNS settings: checkbox: when the chosen DNS can't be reached, use the system's instead
 	If it can't be reached, use the system's DNS	If it can't be reached, use the system's DNS
 #. text in extension.rs
@@ -3351,7 +3424,7 @@
 #. button (and the phone's row): Options → Export / Import settings: reads settings from a file, then shows what they change
 #. the trailing ... means it is still going on: keep it
 	Import from a file...	Import from a file...
-#. text in the Options window; text in settingsio.rs
+#. window title in the Options window; text in settingsio.rs
 #. window title: the settings an import would change, shown before they are applied
 	Import settings	Import settings
 #. message or event log entry in the main window; text in partpack.rs
@@ -3400,6 +3473,9 @@
 #. text in partpack.rs
 #. Export unfinished download: tick to put the download's request headers and cookies in the file too
 	Include request headers and cookies	Include request headers and cookies
+#. text in swarm.rs
+#. a torrent's Peers tab, the Connection column: this peer connected to this computer, not the other way round (after its protocol: "TCP · incoming")
+	incoming	incoming
 #. text in settingsnames.rs
 #. Import settings: Torrent settings: accept connections from other peers
 	Incoming torrent connections	Incoming torrent connections
@@ -3488,6 +3564,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Ireland	Ireland
+#. text in settingsnames.rs; text in torrentwatch.rs
+#. Torrent settings → Watched folder, "Once added, the .torrent file": ".torrent.added" is the new ending, not translated
+	Is renamed to end in .torrent.added	Is renamed to end in .torrent.added
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Isle of Man	Isle of Man
@@ -3628,7 +3707,7 @@
 #. text in relocate.rs
 #. why an unfinished download could not be moved (after "The file could not be moved: "): its folder isn't there now (a drive taken out); {folder} is that folder
 	its folder {folder} can't be reached	its folder {folder} can't be reached
-#. text in sharelimits.rs
+#. option (radio button) in sharelimits.rs; text in sharelimits.rs
 #. Share limits: a choice: this torrent's own limits, set below
 	Its own limits:	Its own limits:
 #. text in the Refresh download address window
@@ -3684,7 +3763,7 @@
 #. text in the Options window; text in settingsnames.rs
 #. checkbox, Options → General: MDM keeps its statistics record (one line for each download that finishes, fails or is removed before finishing, read by Downloads → Statistics...); unticked, nothing is recorded
 	Keep download statistics	Keep download statistics
-#. text in helpers.rs
+#. checkbox in helpers.rs
 #. Helpers: checkbox: MDM checks for and installs newer versions of its own yt-dlp, ffmpeg, gallery-dl and Node.js by itself
 	Keep MDM's helpers up to date automatically	Keep MDM's helpers up to date automatically
 #. message or event log entry in the main window; text in the Options window; text in settingsnames.rs
@@ -3747,6 +3826,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Laos	Laos
+#. text in the Customize toolbar window
+#. Customize toolbar: the size of the toolbar's icons
+	Large	Large
 #. message or event log entry in the main window
 #. RSS: a feed bigger than MDM reads (5 MB)
 	larger than a feed can be	larger than a feed can be
@@ -3773,7 +3855,7 @@
 #. text in a download's Properties window
 #. {last} = the date and time of the last attempt to download
 	Last try  {last}	Last try  {last}
-#. text in android/selfupdate.rs; button in gallerydlg.rs; text in galleryphone.rs; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in the Add torrent window; text in torrentphone.rs; text in the Download video window; text in videophone.rs
+#. text in android/selfupdate.rs; button in gallerydlg.rs; text in galleryphone.rs; text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Add torrent window; text in torrentphone.rs; text in the Download video window; text in videophone.rs
 #. button: not now (download the update later)
 #. button: add it now, start downloading later
 	Later	Later
@@ -3782,6 +3864,8 @@
 	Latvia	Latvia
 #. text in the Options window; text in settingsnames.rs
 	Launch Mister Download Manager on startup	Launch Mister Download Manager on startup
+#. text in phonesettings.rs; text in settingsnames.rs
+	Layout direction	Layout direction
 #. text in settingsnames.rs; checkbox in the Add torrent window
 #. Torrent settings: MDM doesn't take magnet links (from the browser or the system); another torrent program gets them
 	Leave magnet links to another program	Leave magnet links to another program
@@ -3792,6 +3876,9 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Lebanon	Lebanon
+#. text in direction.rs; text in settingsnames.rs
+#. a choice of the layout's direction: menus, lists and buttons start at the left, as in English
+	Left to right	Left to right
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Lesotho	Lesotho
@@ -3841,11 +3928,11 @@
 #. text in phonesettings.rs
 #. the phone's Settings → Connection → Speed limiter: the switch that turns the limit below on
 	Limit the download speed	Limit the download speed
-#. text in phonesettings.rs; text in a download's progress window; text in settingsnames.rs
+#. text in phonesettings.rs; checkbox in a download's progress window; text in settingsnames.rs
 #. the phone's Settings → Torrents: a switch; the upload limit is under it
 #. a torrent's progress window, Speed Limiter tab: a limit for what this torrent sends to others
 	Limit uploading	Limit uploading
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings: an upload speed limit for all torrents together, followed by a box with the speed and "KBytes/sec"
 	Limit uploading for all torrents to	Limit uploading for all torrents to
 #. text in requestedit.rs
@@ -3924,12 +4011,14 @@
 	Login	Login
 #. text in phonesettings.rs
 	Look	Look
+#. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
+	Look at the selected finished download (Quick Look)	Look at the selected finished download (Quick Look)
 #. checkbox in the Options window; text in phoneoptions.rs; text in settingsnames.rs
 #. Options → Archives → Link grabber check box (IDM's Download all links looks every link up)
 	Look links up when they arrive (name, size, online)	Look links up when they arrive (name, size, online)
 #. text in the Add torrent window; text in torrentphone.rs; text in the Download video window; text in videophone.rs
 	Look up	Look up
-#. text in the Options window; text in settingsnames.rs
+#. checkbox in the Options window; text in settingsnames.rs
 #. Options → Proxy / Socks → Manual, SOCKS: the proxy turns the sites' names into addresses (socks5h), so this computer's DNS never sees them
 	Look up site names through the proxy	Look up site names through the proxy
 #. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
@@ -3986,6 +4075,10 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Madagascar	Madagascar
+#. message or event log entry in the main window; value in a column's filter list in the download list
+#. where a download comes from: a magnet link (BitTorrent; shown on a small colored label)
+#. where a download comes from: Web (web or FTP server), Torrent (BitTorrent) or Magnet (a torrent added from a magnet link)
+	Magnet	Magnet
 #. text in the Link grabber window
 #. Link grabber, a link's status: a magnet link (a torrent, its files looked up once it is added)
 	Magnet link	Magnet link
@@ -4134,9 +4227,15 @@
 	MDM has no copy for this system: install Node.js or Deno, or use another program	MDM has no copy for this system: install Node.js or Deno, or use another program
 #. text in softgl.rs
 	MDM has no data folder	MDM has no data folder
+#. message or event log entry in the main window
+#. the notice shown as the user turns off MDM's icon in the notification area (system tray), while closing the window quits MDM
+	MDM no longer shows an icon in the notification area. If its window is hidden, start MDM again to bring it back.	MDM no longer shows an icon in the notification area. If its window is hidden, start MDM again to bring it back.
 #. text in remote.rs
 #. remote control page (on a phone): no pairing code is shown in MDM; "Pair a device" is MDM's button
 	MDM shows no code now. Click Pair a device there first.	MDM shows no code now. Click Pair a device there first.
+#. text in phonebrowser.rs
+#. the phone's browser's settings: under "Draw pages without the graphics chip", once MDM turned it on by itself
+	MDM turned this on because pages weren't drawn on this phone. Pages are slower, and videos inside a page show only in full screen.	MDM turned this on because pages weren't drawn on this phone. Pages are slower, and videos inside a page show only in full screen.
 #. text in the main window's messages (deleting downloads' files)
 #. after "{file} could not be deleted from the disk: ": MDM was closed while it was still deleting, and at its next start can't be sure it is still the same file
 	MDM was closed first, and the file may have changed since, so it was kept	MDM was closed first, and the file may have changed since, so it was kept
@@ -4386,6 +4485,9 @@
 #. text in remote.rs
 #. remote control page (on a phone): its menu's button
 	More	More
+#. text in the main window (menus, toolbar, Categories pane)
+#. the toolbar's "»" button in a narrow window: a menu of the buttons that don't fit
+	More buttons	More buttons
 #. text in phone.rs; text in phonedl.rs
 	More options	More options
 #. text in phonebrowser.rs
@@ -4413,7 +4515,7 @@
 	Move a page up / down	Move a page up / down
 #. what a keyboard shortcut does in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 	Move between the toolbar, the categories and the download list	Move between the toolbar, the categories and the download list
-#. text in a dialog box; text in the Scheduler window
+#. text in a dialog box; text in the Scheduler window; text in the Customize toolbar window
 #. button in the Columns dialog: move the selected column one place towards the end of the list
 	Move down	Move down
 #. text in a dialog box
@@ -4428,7 +4530,7 @@
 	Move to folder	Move to folder
 #. message or event log entry in the main window
 	Move to queue	Move to queue
-#. text in a dialog box; text in the Scheduler window
+#. text in a dialog box; text in the Scheduler window; text in the Customize toolbar window
 #. button in the Columns dialog: move the selected column one place towards the start of the list
 #. tooltip of an icon button in the Scheduler's list of files
 	Move up	Move up
@@ -4455,7 +4557,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Mozambique	Mozambique
-#. text in the Download video window; text in videophone.rs
+#. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
 #. why "Embed chapters" is greyed in Download video: the choice is a sound converted to MP3, Opus or FLAC, which MDM saves without chapters
 	MP3, Opus and FLAC files are saved without chapters	MP3, Opus and FLAC files are saved without chapters
 #. text in errors.rs
@@ -4598,9 +4700,9 @@
 #. text in listbackup.rs
 #. Import download list: the queues and categories Import adds; {queues} and {categories} are counts
 	New queues: {queues}. New categories: {categories}.	New queues: {queues}. New categories: {categories}.
-#. text in rssdlg.rs
-#. RSS feeds window: the name a new download rule starts with
+#. button in rssdlg.rs; text in rssdlg.rs
 #. RSS feeds window, Download rules: make a new rule
+#. RSS feeds window: the name a new download rule starts with
 	New rule	New rule
 #. button in the Options window
 #. Options → Remote → aria2 RPC button: make a new random secret (programs need the new one)
@@ -4669,10 +4771,6 @@
 #. text in torrent downloads
 #. an error: the app has no folder for its torrent data
 	no data folder for torrents	no data folder for torrents
-#. message or event log entry in the main window
-#. event log entry: a torrent got no data for {n} minutes (no peers, or none sending); it keeps looking, and its queue may start the next download meanwhile
-#. {n} = a number (keep the braces as they are)
-	No data for {n} minute: it keeps looking for peers, and its queue may start the next download meanwhile	No data for {n} minute: it keeps looking for peers, and its queue may start the next download meanwhile
 #. text in phonesystem.rs
 #. the phone's queue: no day is chosen, so the schedule never starts it
 	No day chosen	No day chosen
@@ -4802,6 +4900,9 @@
 #. text in phonebrowser.rs
 #. the phone's browser: the tab switcher when there are no tabs
 	No tabs	No tabs
+#. text in settingsnames.rs; text in the Customize toolbar window
+#. Customize toolbar: the buttons show their icon alone
+	No text	No text
 #. text in the Add torrent window
 #. Add torrent: the title in the empty list of files, before a torrent is read
 	No torrent yet	No torrent yet
@@ -5007,6 +5108,9 @@
 #. message or event log entry in the main window
 #. the phone's empty Unfinished filter: its title
 	Nothing unfinished	Nothing unfinished
+#. text in errors.rs
+#. a torrent through a debrid service: every file of it has a name listed in Add torrent → Excluded names, so nothing was downloaded
+	Nothing was downloaded: every file of this torrent is an excluded name	Nothing was downloaded: every file of this torrent is an excluded name
 #. text in phonesettings.rs
 #. the phone's Settings: the page of the notifications' settings
 	Notifications	Notifications
@@ -5072,7 +5176,7 @@
 #. text in the Link grabber window
 #. Link grabber, a link's status: the server hasn't the file; {status} is the HTTP code (404)
 	Offline ({status})	Offline ({status})
-#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; text in moved.rs; button in the Options window; text in phonebrowser.rs; text in phonekit.rs; button in a download's Properties window; button in the Scheduler window; button in sharelimits.rs; text in sharelimits.rs; button in softgl.rs; button in the Add torrent window; button in torrentfiles.rs; text in zipphone.rs; text in zippreview.rs
+#. button in the Batch download window; button in categories.rs; text in the Checksum window; button in a dialog box; text in a dialog box; text in extracting archives (a download's log, the Archive password window); text in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in the Help menu's windows (About, updates, shortcuts, Tell a friend); button in langpick.rs; text in moved.rs; button in the Options window; text in phonebrowser.rs; text in phonekit.rs; button in a download's Properties window; button in the Scheduler window; button in sharelimits.rs; text in sharelimits.rs; button in softgl.rs; button in the Customize toolbar window; button in the Add torrent window; button in torrentfiles.rs; button in watchdlg.rs; text in zipphone.rs; text in zippreview.rs
 #. the phone's browser: OK
 	OK	OK
 #. text in countries.rs
@@ -5096,6 +5200,9 @@
 #. text in the Scheduler window
 #. the Scheduler, under "Wake the computer to run this queue" (macOS): scheduling a wake needs an administrator's password
 	On macOS, only an administrator can schedule a wake	On macOS, only an administrator can schedule a wake
+#. text in the Options window
+#. Options → Downloads → Edit..., macOS: under two greyed choices of how several download windows open
+	On macOS, they always open over each other.	On macOS, they always open over each other.
 #. text in galleryphone.rs
 	On most sites the newest come first.	On most sites the newest come first.
 #. text in remote.rs
@@ -5108,6 +5215,9 @@
 #. where a download's server is, on a phone: on this very phone (no country)
 	on this phone (local)	on this phone (local)
 #. text in the Options window
+#. Options → Downloads → Edit..., Linux: under two greyed choices of how several download windows open (Wayland is a display system's name)
+	On Wayland, your desktop decides where windows open.	On Wayland, your desktop decides where windows open.
+#. text in the Options window
 #. Options → Sites Logins → Cookies for video sites, a Chrome-like browser chosen on Windows
 	On Windows, Chrome, Edge and Brave may lock their cookies. Firefox works.	On Windows, Chrome, Edge and Brave may lock their cookies. Firefox works.
 #. text in the Options window
@@ -5116,6 +5226,9 @@
 #. text in phonesettings.rs
 #. the phone's Settings → Notifications: the downloads' notifications show
 	On: how downloads go, and when they finish or fail	On: how downloads go, and when they finish or fail
+#. text in watchdlg.rs
+#. Torrent settings → Watched folder: before the choice of what becomes of the .torrent file once its torrent is added ("Stays where it is", "Goes to the Recycle Bin")
+	Once added, the .torrent file:	Once added, the .torrent file:
 #. text in the Scheduler window; option (radio button) in the Scheduler window
 	Once at	Once at
 #. text in extension.rs
@@ -5142,13 +5255,13 @@
 #. text in the Download video window; text in videophone.rs
 #. checkbox in Download video: download only a part of the video or sound; the From and To boxes follow it
 	Only a part	Only a part
-#. text in the Download video window
+#. tooltip (why a control is greyed) in the Download video window
 #. why the file type (MP4 or MKV) is greyed in Download video: the choice is a sound alone or the subtitles alone, which keep their own file types
 	Only a video can be saved as MKV: a sound alone and subtitles keep their own files	Only a video can be saved as MKV: a sound alone and subtitles keep their own files
 #. text in the Scheduler window
 #. the Scheduler, under "Wake the computer to run this queue" (Linux): the computer's wake alarm can be set by an administrator only
 	Only an administrator can allow this	Only an administrator can allow this
-#. text in the Download video window; text in videophone.rs
+#. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
 #. why the thumbnail-as-cover checkbox is greyed in Download video: the choice is a video, which is saved as it is
 	Only an audio file gets a cover: a video is saved as it is	Only an audio file gets a cover: a video is saved as it is
 #. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
@@ -5318,13 +5431,16 @@
 #. text in a download's Properties window
 #. a download's Connection settings on a phone: the label of the box of its mirrors, other addresses of the same file
 	Other addresses of the same file, separated by spaces	Other addresses of the same file, separated by spaces
-#. text in phonesettings.rs; text in a download's progress window; text in settingsnames.rs
+#. text in phonesettings.rs; text in phonetorrent.rs; text in a download's progress window; text in settingsnames.rs
 #. the phone's Settings → Torrents: a row; the number of other seeds (peers that have the whole torrent) at which sharing stops
 #. a torrent's General tab: how many others have the whole torrent and share it (seeds), as the trackers and peers report
 	Other seeds	Other seeds
 #. text in settingsio.rs
 #. Import settings: heading over the rest of the changes
 	Other settings	Other settings
+#. option (radio button) in the Options window
+#. Options → Downloads → Edit...: several download windows open over each other, each a small step further down and to the side, like a fan of cards, so that every title bar can be seen
+	Over each other, a step apart	Over each other, a step apart
 #. text in the Add torrent window
 #. Own trackers window title
 	Own trackers	Own trackers
@@ -5343,6 +5459,9 @@
 #. text in grabberphone.rs
 #. the phone's Link grabber: the box for a page's address (its links are taken) or links
 	Page or link address	Page or link address
+#. text in phonebrowser.rs
+#. the phone's browser: a snackbar: MDM turned "Draw pages without the graphics chip" on by itself
+	Pages stayed black on this phone, so MDM now draws them without the graphics chip.	Pages stayed black on this phone, so MDM now draws them without the graphics chip.
 #. button in the Options window; text in remote.rs
 #. button: pair with the device whose address and code are typed
 #. remote control page (on a phone): button: pair this phone with MDM
@@ -5436,7 +5555,7 @@
 #. text in android/notices.rs; text in phone.rs; text in phonedl.rs
 #. the phone's summary card: a button that pauses every running download
 	Pause all	Pause all
-#. text in settingsnames.rs; text in the Add torrent window
+#. text in settingsnames.rs; checkbox in the Add torrent window
 #. Torrent settings, under "Keep sharing": sharing pauses while the internet connection is metered (mobile data, a phone's hotspot, a Wi-Fi marked as metered)
 	Pause sharing on metered connections (mobile data, hotspots)	Pause sharing on metered connections (mobile data, hotspots)
 #. text in the download list (sizes, speeds, status)
@@ -5546,6 +5665,7 @@
 #. the trailing ... means it is still going on: keep it
 	Press keys...	Press keys...
 #. button in a dialog box; text in a dialog box
+#. verb: Download File Info's button; for a ZIP, it lists the files inside it to pick those to download (#1775)
 #. title of the message when an unfinished download can't be previewed
 	Preview	Preview
 #. text in a dialog box
@@ -5661,7 +5781,7 @@
 #. text in settingsnames.rs
 #. Import settings: subtitles put into the video file instead of beside it
 	Put into the video file	Put into the video file
-#. text in phonesettings.rs; text in settingsnames.rs; text in the Download video window; text in videophone.rs
+#. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Download video window; text in videophone.rs
 #. checkbox in Download video: the picture the site shows for the video (its thumbnail) goes into an audio-only download (MP3, M4A, Opus, FLAC) as its cover, which music players show
 	Put the video's thumbnail in the audio file as its cover	Put the video's thumbnail in the audio file as its cover
 #. checkbox in the Download video window; text in videophone.rs
@@ -5789,7 +5909,7 @@
 #. text in the Options window
 #. tab title: how dates and times are written (date order, 12- or 24-hour clock)
 	Regional	Regional
-#. text in rssdlg.rs
+#. checkbox in rssdlg.rs
 #. RSS feeds window, Download rules: the two boxes above hold regular expressions
 	Regular expressions	Regular expressions
 #. text in statswin.rs
@@ -5798,7 +5918,7 @@
 #. text in phonebrowser.rs
 #. the phone's browser: a button, load the page again
 	Reload	Reload
-#. text in extracting archives (a download's log, the Archive password window)
+#. checkbox in extracting archives (a download's log, the Archive password window); text in extracting archives (a download's log, the Archive password window)
 #. in Archive password: check box: keep the password typed in Options → Archives → Archive passwords, to try it on the next encrypted archives
 	Remember it for other archives	Remember it for other archives
 #. text in a download's progress window
@@ -5818,10 +5938,11 @@
 #. text in settingsnames.rs
 #. Import settings: Options → Remote: the remote control's port
 	Remote control port	Remote control port
-#. text in a dialog box; button in the Options window; text in phoneoptions.rs; text in remote.rs; button in rssdlg.rs
+#. text in a dialog box; button in the Options window; text in phoneoptions.rs; text in remote.rs; button in rssdlg.rs; text in the Customize toolbar window
 #. verb: remove the item
 #. remote control page (on a phone): button: remove a download from the list
 #. RSS feeds window: unsubscribe from the selected feed
+#. button, Customize toolbar: takes the button chosen in the right list off the toolbar
 	Remove	Remove
 #. text in phonedl.rs
 #. the phone's selection menu: take the download out of its queue
@@ -5908,7 +6029,7 @@
 #. text in the Add torrent window
 #. Torrent settings → Encryption: connect only to peers that encrypt (fewer peers)
 	Require encrypted connections	Require encrypted connections
-#. text in a dialog box
+#. text in a dialog box; text in the Customize toolbar window
 #. button in the Columns dialog: put the columns back as they first were (order, widths, all shown)
 	Reset	Reset
 #. text in statswin.rs
@@ -5969,6 +6090,9 @@
 #. a connection's state: it failed and tries again, with the reason
 #. {error} = an error message (keep the braces as they are)
 	Retrying: {error}	Retrying: {error}
+#. text in direction.rs; text in settingsnames.rs
+#. a choice of the layout's direction: menus, lists and buttons start at the right, as in Arabic
+	Right to left	Right to left
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Romania	Romania
@@ -6075,7 +6199,7 @@
 	Save To...	Save To...
 #. text in preview.rs; text in a download's progress window; text in a download's Properties window
 	Save To:	Save To:
-#. text in the Batch download window; text in the Link grabber window; text in partpack.rs; text in rssdlg.rs
+#. text in the Batch download window; text in the Link grabber window; text in partpack.rs; text in rssdlg.rs; text in the Add torrent window; text in watchdlg.rs
 #. Batch download: the folder every file goes to (a label before its box)
 #. Link grabber: the folder the package's files go to (a label before its box)
 #. Import unfinished download: the label of the folder the file is saved to
@@ -6188,6 +6312,8 @@
 #. text in crashui.rs
 #. crash report window, under the note box, when Send automatically is offered: what an automatic report holds
 	Send automatically sends where in MDM's code this happened and which MDM and system it ran on, and your note privately. Nothing personal.	Send automatically sends where in MDM's code this happened and which MDM and system it ran on, and your note privately. Nothing personal.
+#. text in requestedit.rs
+	Send Cookie and Authorization on to unprotected (http) addresses	Send Cookie and Authorization on to unprotected (http) addresses
 #. text in the Options window
 #. checkbox: MDM sends its crash, freeze and internal error reports to its developers by itself (the user agreed); unticked, the crash report window offers to send each one from the browser
 	Send crash reports automatically	Send crash reports automatically
@@ -6216,7 +6342,7 @@
 #. Options → Remote button: opens the window that pairs MDM with a phone or another computer it sends downloads to
 #. the trailing ... means it opens a window: keep it
 	Send to devices...	Send to devices...
-#. text in the Options window; text in phoneoptions.rs; text in settingsnames.rs
+#. checkbox in the Options window; text in phoneoptions.rs; text in settingsnames.rs
 #. Options → Accounts: checkbox: magnet links and .torrent files go to the first account's service, which downloads them; MDM then downloads the files from it (no connections to peers)
 	Send torrents and magnet links to the first account instead of to peers	Send torrents and magnet links to the first account instead of to peers
 #. text in crashui.rs
@@ -6408,7 +6534,7 @@
 	Show download complete dialog	Show download complete dialog
 #. text in the Options window
 	Show download progress dialog when a download starts	Show download progress dialog when a download starts
-#. text in the Options window; text in phoneoptions.rs; text in settingsnames.rs
+#. checkbox in the Options window; text in phoneoptions.rs; text in settingsnames.rs
 #. checkbox, Options → Regional: every download speed shown (the list, the progress window, the tray) in Kbit/s, Mbit/s or Gbit/s instead of KB/sec and MB/sec; sizes and speed limits stay in bytes
 	Show download speeds in bits per second (Mbit/s)	Show download speeds in bits per second (Mbit/s)
 #. text in the Options window; text in settingsnames.rs
@@ -6443,13 +6569,22 @@
 	Show queue selection panel on pressing "Download Later" button	Show queue selection panel on pressing "Download Later" button
 #. checkbox in the Options window; text in settingsnames.rs
 	Show start download dialog	Show start download dialog
+#. text in the Options window; text in settingsnames.rs
+#. checkbox, Options → General: MDM has its icon in the notification area (system tray; the menu bar on macOS); unticked, MDM shows no icon there and goes on running without it
+	Show the icon in the notification area	Show the icon in the notification area
 #. checkbox in the Options window; text in phoneoptions.rs; checkbox in the Scheduler window; text in settingsnames.rs
 	Show warning before stopping downloads	Show warning before stopping downloads
+#. text in settingsnames.rs
+#. Import settings: Toolbar: whether the toolbar shows (On / Off)
+	Shown	Shown
 #. text in phonetorrent.rs; text in a download's progress window
 	Shown while the torrent is downloading.	Shown while the torrent is downloading.
 #. text in the queues
 #. what the computer does when the queue is done (verb: shut down the computer)
 	Shut down	Shut down
+#. option (radio button) in the Options window
+#. Options → Downloads → Edit...: several download windows open one beside the other in the bottom corner of the screen, none over another
+	Side by side in a corner of the screen	Side by side in a corner of the screen
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sierra Leone	Sierra Leone
@@ -6595,6 +6730,12 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Slovenia	Slovenia
+#. text in the Customize toolbar window
+#. Customize toolbar: the size of the toolbar's icons
+	Small	Small
+#. text in settingsnames.rs
+#. Import settings: Toolbar: small icons rather than large ones (On / Off)
+	Small icons	Small icons
 #. text in settingsnames.rs
 #. Import settings: Options → File types: files smaller than this stay with the browser
 	Smallest file taken over	Smallest file taken over
@@ -6607,7 +6748,7 @@
 #. text in a dialog box
 #. button in the Download complete window: opens a menu of how long no Download complete window shows (30 minutes, 1 hour...)
 	Snooze	Snooze
-#. text in softgl.rs
+#. window title in softgl.rs; text in softgl.rs
 #. the window's title: Mesa's software renderer, offered where no graphics card draws MDM's windows
 	Software renderer	Software renderer
 #. text in countries.rs
@@ -6708,9 +6849,6 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Sri Lanka	Sri Lanka
-#. checkbox in the Options window
-#. Options → Downloads → Edit...: progress and Download complete windows open one beside the other in the bottom corner of the screen, not over the main window
-	Stack download windows in a corner of the screen	Stack download windows in a corner of the screen
 #. text in the Link grabber window; text in grabberphone.rs; text in phonesystem.rs; text in remote.rs
 #. Link grabber button: download the ticked links now
 #. the phone's queue card: start the queue now
@@ -6781,6 +6919,9 @@
 #. text in the Options window
 #. tooltip of "Launch Mister Download Manager on startup": started with the computer, MDM's window stays hidden, its icon in the notification area (system tray)
 	Started with the computer, it waits in the notification area	Started with the computer, it waits in the notification area
+#. text in the Options window
+#. tooltip of "Launch Mister Download Manager on startup" while "Show the icon in the notification area" is unticked: started with the computer, MDM's window stays hidden and there is no icon
+	Started with the computer, its window stays hidden. Start MDM again to show it	Started with the computer, its window stays hidden. Start MDM again to show it
 #. message or event log entry in the main window
 #. {version} = a version number; {format} = a video format code (keep the braces as they are)
 	Started with yt-dlp {version} ({format})	Started with yt-dlp {version} ({format})
@@ -6823,6 +6964,9 @@
 #. text in preview.rs; text in a download's Properties window
 #. label before the download's state
 	Status:	Status:
+#. text in settingsnames.rs; text in torrentwatch.rs
+#. Torrent settings → Watched folder, "Once added, the .torrent file": it isn't touched
+	Stays where it is	Stays where it is
 #. text in setup.rs
 #. what a screen reader says of the first start's setup window's steps; {n} = this step's number, {total} = how many, {name} = its name (Language, Video helpers, Browser extension)
 #. {n} = a number; {name} = a file name (keep the braces as they are)
@@ -6875,13 +7019,13 @@
 #. the phone's torrent page: a button: stop sharing a finished torrent with other people
 #. Share limits, what happens once a limit is reached: the torrent stops being shared and stays in the list
 	Stop sharing	Stop sharing
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings, under "Keep sharing": or stop sharing a finished torrent after sharing it for the number of minutes in the box after it
 	Stop sharing after sharing for	Stop sharing after sharing for
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings, under "Keep sharing": stop sharing a finished torrent once its share ratio (sent ÷ received) reaches the number in the box after it
 	Stop sharing at a share ratio of	Stop sharing at a share ratio of
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings, under "Keep sharing": or stop sharing a finished torrent once the number of other seeds (peers that have the whole torrent) reaches the number in the box after it
 	Stop sharing once other seeds reach	Stop sharing once other seeds reach
 #. text in phonesettings.rs; text in settingsnames.rs; checkbox in the Add torrent window
@@ -6944,10 +7088,10 @@
 #. text in the Download video window
 #. a choice in the Download video window, after the "Audio only" ones: only the subtitles chosen in the Subtitles list, saved as files (.srt), without the video
 	Subtitles only	Subtitles only
-#. text in the Download video window
+#. tooltip (why a control is greyed) in the Download video window
 #. why Part (and the chapters) are greyed in Download video: "Subtitles only" is chosen, which downloads no video
 	Subtitles only downloads no video	Subtitles only downloads no video
-#. text in the Download video window
+#. tooltip (why a control is greyed) in the Download video window
 #. why "Put them into the video" is greyed in Download video: "Subtitles only" is chosen, which saves them as files without the video
 	Subtitles only saves them as files, without the video	Subtitles only saves them as files, without the video
 #. text in countries.rs
@@ -7065,6 +7209,9 @@
 #. text in settingsnames.rs
 #. Import settings: View → Font: the interface's text size, a percentage
 	Text size	Text size
+#. text in the Customize toolbar window
+#. Customize toolbar: before the choice of where a toolbar button's text is
+	Text:	Text:
 #. text in the Scheduler window
 #. Thursday, as short as a calendar's column head (two letters in English)
 	Th	Th
@@ -7098,6 +7245,9 @@
 	the .torrent file kept for it is gone	the .torrent file kept for it is gone
 #. text in a download's Properties window
 	The address must be an http(s) or ftp(s) address	The address must be an http(s) or ftp(s) address
+#. text in the Batch download window
+#. why Batch download's OK is greyed
+	The address must start with http://, https:// or ftp://	The address must start with http://, https:// or ftp://
 #. text in phonesystem.rs
 #. the phone's first start: under "Copy a link, tap Add link"
 	The address you copied is filled in for you.	The address you copied is filled in for you.
@@ -7129,6 +7279,9 @@
 #. text in phonebrowser.rs
 #. the phone's browser's settings: a section, the block lists' licences
 	The block lists are EasyList and EasyPrivacy (easylist.to), downloaded by the app; the blocker is Brave's adblock-rust (MPL-2.0).	The block lists are EasyList and EasyPrivacy (easylist.to), downloaded by the app; the blocker is Brave's adblock-rust (MPL-2.0).
+#. text in phonebrowser.rs
+#. the phone's browser's settings: the lists couldn't be downloaded, and ad blocking is off (nothing tries again by itself)
+	The block lists couldn't be downloaded.	The block lists couldn't be downloaded.
 #. text in phonebrowser.rs
 #. the phone's browser's settings: the lists couldn't be downloaded
 	The block lists couldn't be downloaded. They are tried again later.	The block lists couldn't be downloaded. They are tried again later.
@@ -7401,6 +7554,9 @@
 #. text in a dialog box
 #. {error} = an error message (keep the braces as they are)
 	The folder could not be created: {error}	The folder could not be created: {error}
+#. text in watchdlg.rs
+#. Torrent settings → Watched folder: the folder was deleted, or its drive or server isn't connected
+	The folder isn't there now. MDM looks for it again by itself.	The folder isn't there now. MDM looks for it again by itself.
 #. text in partpack.rs
 #. Import unfinished download: the folder typed or picked isn't there
 	The folder isn't there.	The folder isn't there.
@@ -7524,6 +7680,9 @@
 #. text in errors.rs
 	the server answered {status}	the server answered {status}
 #. text in errors.rs
+#. why a download failed: the site refused it ({status}: 401 or 403) because MDM left out the Cookie and Authorization headers the user set for the site (Options → Connection → Site rules): a secure (https) page or link led to an address that is only http. {box}: the check box's own text, as in the Site rule window
+	the server answered {status}: a secure page or link led to this unprotected (http) address, so MDM didn't send it the site rule's Cookie and Authorization. To send them, tick "{box}" in Options → Connection → Site rules	the server answered {status}: a secure page or link led to this unprotected (http) address, so MDM didn't send it the site rule's Cookie and Authorization. To send them, tick "{box}" in Options → Connection → Site rules
+#. text in errors.rs
 	the server can't send parts of the file, so it can't be resumed	the server can't send parts of the file, so it can't be resumed
 #. text in errors.rs
 #. Zip preview (#1775): the server doesn't send parts of a file (HTTP ranges), so MDM can't fetch only some files from inside a ZIP; the whole archive still downloads
@@ -7552,6 +7711,10 @@
 #. text in errors.rs
 	the server sent an unexpected part of the file ({detail})	the server sent an unexpected part of the file ({detail})
 #. text in errors.rs
+#. why a download failed (#3829): the server sent only {sent} (such as 16 Bytes) of a short text refusal instead of the file (e.g. a link that works once, or only in the browser). {key}: the key held while clicking the link (Alt by default), which leaves the download to the browser
+#. {key} = a key name such as "Alt" (keep the braces as they are)
+	the server sent only {sent} instead of the file (a link that works once, or only in the browser): {key}+click the link to let the browser download it	the server sent only {sent} instead of the file (a link that works once, or only in the browser): {key}+click the link to let the browser download it
+#. text in errors.rs
 #. why a download failed (#1460): the browser's own download of the link was a file of {size} (such as 117.65 MB), but when MDM asked the server for it, it sent only {sent} (such as 4.65 KB): an error or a notice, not the file. Some links work only once, or only in the browser. {key}: the key held while clicking the link (Alt by default), which leaves the download to the browser
 #. {size} = a file size such as "4.2 MB"; {key} = a key name such as "Alt" (keep the braces as they are)
 	the server sent only {sent} where the browser's file is {size} (a link that works once, or only in the browser): {key}+click the link to let the browser download it	the server sent only {sent} where the browser's file is {size} (a link that works once, or only in the browser): {key}+click the link to let the browser download it
@@ -7574,6 +7737,9 @@
 #. tooltip (why a control is greyed) in the Download video window; text in videophone.rs
 #. why Part is greyed in Download video: the site doesn't say how long the video is (a live stream, for one)
 	The site doesn't say how long this video is	The site doesn't say how long this video is
+#. text in the Download video window
+#. why Download Now is greyed in Download video: "Thumbnail only" is chosen (the picture the site shows for the video), and the site has none
+	The site gives no thumbnail for this video	The site gives no thumbnail for this video
 #. text in stats.rs
 #. Statistics window, Reliability: a failure reason: the site sent a web page, a bot check or asked to wait
 	The site held it back	The site held it back
@@ -7721,6 +7887,9 @@
 #. text in a dialog box
 #. button: download every video of the playlist the pasted link names
 	The whole playlist	The whole playlist
+#. text in the Download video window
+#. in Download video and the browser's video menu: the look-up failed with an error typical of an outdated yt-dlp, and MDM ran the yt-dlp the person picked with "Use another program..." (not MDM's auto-updated copy); yt-dlp is a program name
+	The yt-dlp you picked may be out of date; MDM updates its own copy.	The yt-dlp you picked may be out of date; MDM updates its own copy.
 #. text in errors.rs
 #. why a file can't be taken out of a ZIP on its server (#1775): the ZIP was replaced on the server after its files were listed; Zip preview is the window that lists them
 	the ZIP changed on the server since its files were listed: open its Zip preview again	the ZIP changed on the server since its files were listed: open its Zip preview again
@@ -7873,6 +8042,12 @@
 	This folder can't be written: saving to {folder} instead	This folder can't be written: saving to {folder} instead
 #. text in a dialog box
 	This folder does not exist:	This folder does not exist:
+#. text in watchdlg.rs
+#. Torrent settings → Watched folder, with "Goes to the Recycle Bin" chosen: the watched folder is on a network or removable drive, or the bin is off
+	This folder has no Recycle Bin, so its .torrent files stay.	This folder has no Recycle Bin, so its .torrent files stay.
+#. text in watchdlg.rs
+#. Torrent settings → Watched folder, with "Goes to the Trash" chosen (macOS, Linux): the watched folder is on a network drive or another disk
+	This folder has no Trash, so its .torrent files stay.	This folder has no Trash, so its .torrent files stay.
 #. message or event log entry in the main window
 #. tooltip on the disabled Rename box when the folder already holds files this download did not write
 	This folder holds files from outside this download	This folder holds files from outside this download
@@ -7888,7 +8063,7 @@
 #. text in errors.rs
 #. a download's error: the address is a Google Drive folder, which isn't one file
 	this is a Google Drive folder, not a file	this is a Google Drive folder, not a file
-#. text in errors.rs
+#. text in errors.rs; text in torrentwatch.rs
 	this is not a magnet link or a .torrent file	this is not a magnet link or a .torrent file
 #. text in remote.rs
 #. remote control page (on a phone): the file chosen isn't a .torrent file
@@ -7984,10 +8159,6 @@
 	this torrent has a file name that isn't safe to write, so it wasn't added: {name}	this torrent has a file name that isn't safe to write, so it wasn't added: {name}
 #. text in the Add torrent window
 	This torrent is already in the download list	This torrent is already in the download list
-#. text in the Add torrent window
-#. Add torrent, a question: the torrent added is already in the download list, and the new .torrent or magnet link has {n} trackers the list's copy doesn't; answered with the Add trackers button
-#. {n} = a number (keep the braces as they are)
-	This torrent is already in the download list. Add its {n} new tracker to it?	This torrent is already in the download list. Add its {n} new tracker to it?
 #. message or event log entry in the main window
 #. said when a torrent is added again while an action on the same torrent is still running
 	This torrent is busy. Wait for its current operation to finish before adding it again.	This torrent is busy. Wait for its current operation to finish before adding it again.
@@ -8051,6 +8222,12 @@
 #. message or event log entry in the main window
 #. event log: a torrent goes through the user's debrid account, not to peers; {service} its name ("Real-Debrid")
 	Through {service}: the service downloads the torrent, then MDM its files	Through {service}: the service downloads the torrent, then MDM its files
+#. text in the Download video window
+#. a choice in the Download video window, after the "Audio only" ones: only the picture the site shows for the video (its thumbnail, its cover), saved as an image file (.jpg), without the video
+	Thumbnail only	Thumbnail only
+#. text in the Download video window
+#. why Part and Subtitles are greyed in Download video: "Thumbnail only" is chosen, which saves the video's picture and nothing else
+	Thumbnail only saves the picture, without the video	Thumbnail only saves the picture, without the video
 #. text in the Scheduler window
 	Thursday	Thursday
 #. text in the Scheduler window
@@ -8129,6 +8306,9 @@
 	Tonga	Tonga
 #. text in errors.rs
 	too many redirects	too many redirects
+#. text in settingsnames.rs
+#. Import settings: the main window's toolbar (View → Toolbar): its buttons and their look
+	Toolbar	Toolbar
 #. text in statswin.rs
 #. Statistics window, Where from: the sites MDM downloaded the most data from (host names only)
 	Top sites	Top sites
@@ -8138,8 +8318,9 @@
 #. text in phonesettings.rs; text in settingsnames.rs
 #. the phone's Settings → Connection → Speed limiter: the most each download may take (its value in KB/s under it)
 	Top speed for each download	Top speed for each download
-#. value in a column's filter list in the download list; text in the Add torrent window; text in torrentphone.rs
-#. where a download comes from: Web (web or FTP server) or Torrent (BitTorrent)
+#. message or event log entry in the main window; value in a column's filter list in the download list; text in the Add torrent window; text in torrentphone.rs
+#. where a download comes from: BitTorrent (shown on a small colored label)
+#. where a download comes from: Web (web or FTP server), Torrent (BitTorrent) or Magnet (a torrent added from a magnet link)
 #. noun: label before the torrent file or magnet link
 	Torrent	Torrent
 #. text in settingsnames.rs
@@ -8205,6 +8386,9 @@
 #. text in phone.rs; text in phonetorrent.rs; text in a download's progress window
 #. the phone's summary card: over the speed of every running download together
 	Transfer rate	Transfer rate
+#. message or event log entry in the main window
+#. title of the notice shown as the user turns off MDM's icon in the notification area (system tray)
+	Tray icon off	Tray icon off
 #. text in phonesystem.rs
 #. the phone's queue page: how many times a failed download is tried again
 	Tries for a failed download	Tries for a failed download
@@ -8277,6 +8461,9 @@
 #. text in netcheck.rs
 #. the network notice's steps (#2545) when the proxy may break MDM's secure connections
 	Turn the proxy off once and try again, or ask whoever runs it to let MDM through.	Turn the proxy off once and try again, or ask whoever runs it to let MDM through.
+#. text in phonebrowser.rs
+#. the phone's browser's settings: under "Draw pages without the graphics chip"
+	Turn this on if pages stay black. Pages are slower, and videos inside a page show only in full screen.	Turn this on if pages stay black. Pages are slower, and videos inside a page show only in full screen.
 #. text in the Add torrent window
 #. Torrent settings, under the public tracker list's address: turning the switch off doesn't take away the trackers it added to torrents
 	Turned off, the trackers already added stay.	Turned off, the trackers already added stay.
@@ -8327,6 +8514,9 @@
 #. text in the Scheduler window
 #. why OK is greyed when naming a new queue
 	Type the queue's name	Type the queue's name
+#. text in the settings
+#. Options → DNS over HTTPS: the address typed isn't a valid https:// address
+	Type the server's https:// address.	Type the server's https:// address.
 #. text in the Download video window
 #. why Download Now is greyed in Download video: a Part box holds something that isn't a time
 	Type the times as 1:30 or 1:02:03	Type the times as 1:30 or 1:02:03
@@ -8360,6 +8550,12 @@
 #. text in the Link grabber window
 #. Link grabber button (IDM's): untick every link
 	Uncheck all	Uncheck all
+#. text in the Options window
+#. tooltip of "Show the icon in the notification area", unticked: MDM runs with no icon; how its window comes back
+	Unchecked, MDM runs without an icon: start MDM again to bring back a closed window	Unchecked, MDM runs without an icon: start MDM again to bring back a closed window
+#. text in settingsnames.rs; text in the Customize toolbar window
+#. Customize toolbar: where a button's text is
+	Under the icons	Under the icons
 #. text in phonedl.rs; text in phonekit.rs
 	Undo	Undo
 #. item in the Categories tree in the main window; text in phone.rs; text in remote.rs
@@ -8488,7 +8684,7 @@
 #. text in phonesettings.rs; text in settingsnames.rs
 #. the phone's Settings → Torrents: a switch: all torrents together upload at most half of the connection's upload speed, which MDM measures
 	Use at most half of my upload speed	Use at most half of my upload speed
-#. text in the Add torrent window
+#. checkbox in the Add torrent window
 #. Torrent settings: all torrents together upload at most half of the connection's upload speed, which MDM measures
 	Use at most half of my upload speed (measured automatically)	Use at most half of my upload speed (measured automatically)
 #. text in the Batch download window; checkbox in the Batch download window; text in batchphone.rs; text in a dialog box; checkbox in a dialog box
@@ -8501,7 +8697,7 @@
 	Use FTP in PASV mode	Use FTP in PASV mode
 #. text in helpers.rs; text in the Download video window
 #. Video helpers: button: go back to the copy MDM downloads and checks itself
-#. button in Download video: install MDM's own yt-dlp instead of the system's copy
+#. button in Download video: use MDM's own yt-dlp instead of the system's copy or the one the person picked
 	Use MDM's own copy	Use MDM's own copy
 #. text in helpers.rs
 #. Helpers: the "Use MDM's own copy" button's name for a screen reader; {name} = the helper (yt-dlp, ffmpeg, gallery-dl)
@@ -8524,7 +8720,7 @@
 #. text in phoneoptions.rs
 #. the phone's Settings → Proxy / Socks: the in-app browser's own proxy for the downloads it hands to MDM, when they fail without it
 	Use the browser's proxy for the downloads it catches	Use the browser's proxy for the downloads it catches
-#. text in sharelimits.rs
+#. option (radio button) in sharelimits.rs; text in sharelimits.rs
 #. Share limits: a choice: the limits of Torrent settings, for all torrents
 	Use the limits in Torrent settings	Use the limits in Torrent settings
 #. text in a dialog box
@@ -8543,7 +8739,7 @@
 #. text in moved.rs
 #. button in the window that says a download went to another folder because its own can't be written: that folder becomes its category's folder
 	Use this folder from now on	Use this folder from now on
-#. text in rssdlg.rs
+#. checkbox in rssdlg.rs
 #. RSS feeds window, Download rules: the rule is on
 	Use this rule	Use this rule
 #. text in the Options window
@@ -8752,17 +8948,28 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Wallis and Futuna	Wallis and Futuna
-#. message or event log entry in the main window
+#. message or event log entry in the main window; text in watchdlg.rs
 #. the title of the message saying a .torrent from the watched folder (Torrent settings) wasn't added
 	Watched folder	Watched folder
 #. text in settingsnames.rs
 #. Import settings: Torrent settings: the folder MDM watches for .torrent files
 	Watched folder for .torrent files	Watched folder for .torrent files
+#. button in the Add torrent window
+#. Torrent settings: button opening the Watched folder window (where its torrents are saved, whether they start, what becomes of the .torrent files)
+#. the trailing ... means it opens a window: keep it
+	Watched folder...	Watched folder...
+#. text in settingsnames.rs
+#. Import settings: Torrent settings → Watched folder: its torrents wait instead of starting
+	Watched folder: add without starting	Watched folder: add without starting
+#. text in settingsnames.rs
+#. Import settings: Torrent settings → Watched folder: where the torrents added from it are saved
+	Watched folder: Save to	Watched folder: Save to
 #. text in the Scheduler window
 #. Wednesday, as short as a calendar's column head (two letters in English)
 	We	We
-#. value in a column's filter list in the download list
-#. where a download comes from: Web (web or FTP server) or Torrent (BitTorrent)
+#. message or event log entry in the main window; value in a column's filter list in the download list
+#. where a download comes from: a web or FTP server (shown on a small colored label)
+#. where a download comes from: Web (web or FTP server), Torrent (BitTorrent) or Magnet (a torrent added from a magnet link)
 	Web	Web
 #. text in preview.rs
 #. label in the preview pane: the web page the download was found on
@@ -8828,8 +9035,14 @@
 #. text in phonesettings.rs
 #. the phone's Settings → General: a row; what happens when a link added is one already in the downloads list
 	When a link is already in the list	When a link is already in the list
+#. text in requestedit.rs
+#. Site rule: under the check box "Send Cookie and Authorization on to unprotected (http) addresses"; Cookie and Authorization are header names and stay as they are
+	When a secure (https) page or link leads to an unprotected (http) address, this rule's Cookie and Authorization go there too, where others on your network could read them. An http address you add yourself always gets them.	When a secure (https) page or link leads to an unprotected (http) address, this rule's Cookie and Authorization go there too, where others on your network could read them. An http address you add yourself always gets them.
 #. text in the Options window
 	When it is off, downloads go on in the main window's list. Double-click one there to see its progress.	When it is off, downloads go on in the main window's list. Double-click one there to see its progress.
+#. text in the Options window
+#. Options → Downloads → Edit...: over two choices, how the progress and Download complete windows open when there are several: "Over each other" or "Side by side in a corner of the screen"
+	When several download windows are open	When several download windows are open
 #. text in phonesystem.rs
 #. the phone's queue page: what happens when every download of the queue is done
 	When the queue is done	When the queue is done
@@ -8854,6 +9067,9 @@
 #. Import settings: what a changed setting does (the start download dialog)
 	Whether MDM asks before a download starts	Whether MDM asks before a download starts
 #. text in settingsio.rs
+#. Import settings: what a changed setting does (the watched folder's .torrent files, once added)
+	Whether MDM renames or bins your files	Whether MDM renames or bins your files
+#. text in settingsio.rs
 #. Import settings: what a changed setting does (the browser whose cookies yt-dlp reads)
 	Which browser's sign-ins yt-dlp uses	Which browser's sign-ins yt-dlp uses
 #. text in settingsio.rs
@@ -8862,7 +9078,7 @@
 #. text in phonesystem.rs
 #. the phone's Help page: a question
 	Why did a download stop?	Why did a download stop?
-#. message or event log entry in the main window; text in netcheck.rs
+#. message or event log entry in the main window; window title in netcheck.rs
 #. the window's title (#2545): why MDM can't connect to servers, and what to do
 	Why MDM can't connect	Why MDM can't connect
 #. text in phone.rs
@@ -8959,8 +9175,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Yemen	Yemen
-#. button in a dialog box; text in a dialog box; text in the Options window; text in a download's progress window; text in torrent downloads
-#. a torrent's Peers tab, the Encrypted column: the connection to this peer is encrypted
+#. button in a dialog box; text in a dialog box; text in the Options window; text in a download's progress window
 	Yes	Yes
 #. button in helpers.rs
 #. the first start's helpers: download every missing helper (yt-dlp, ffmpeg, Node.js) at once (the recommended answer)
@@ -8979,8 +9194,8 @@
 #. "Keep sharing?" window on a phone, a point: where the answer can be changed later
 	You can change this any time in Settings → Torrents.	You can change this any time in Settings → Torrents.
 #. message or event log entry in the main window
-#. "Keep sharing?" window, a point: where the answer can be changed later
 #. the Windows Firewall question, a point: where the answer can be changed later
+#. "Keep sharing?" window, a point: where the answer can be changed later
 	You can change this any time in Torrent settings.	You can change this any time in Torrent settings.
 #. text in the Help menu's windows (About, updates, shortcuts, Tell a friend); text in phonesystem.rs; text in phoneupdate.rs
 #. {version} = a version number (keep the braces as they are)
@@ -9013,7 +9228,7 @@
 #. crash report window, under the note box when reports are sent automatically: the note isn't public
 	Your note stays private: only MDM's developer reads it, it is never posted on GitHub.	Your note stays private: only MDM's developer reads it, it is never posted on GitHub.
 #. text in helpers.rs
-#. Video helpers: the person's own gallery-dl is too old and not used; {version} = its version, {oldest} = the oldest MDM can use
+#. Video helpers: the person's own program (yt-dlp or gallery-dl) is too old and not used; {version} = its version, {oldest} = the oldest MDM can use
 #. {version} = a version number (keep the braces as they are)
 	Your own program ({version}) is too old: MDM needs {oldest} or newer	Your own program ({version}) is too old: MDM needs {oldest} or newer
 #. text in helpers.rs
@@ -9035,6 +9250,14 @@
 #. message or event log entry in the main window
 #. "Keep sharing?" window, its headline when several torrents finished
 	Your torrents have finished. Keep sharing them?	Your torrents have finished. Keep sharing them?
+#. text in the Download video window
+#. the Download video window: YouTube listed no format for the video, or asked for the page to be reloaded, and no browser cookies were used; {error} = yt-dlp's words
+#. {error} = an error message (keep the braces as they are)
+	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or choose your browser in Options → Sites Logins → Cookies for video sites. ({error})	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or choose your browser in Options → Sites Logins → Cookies for video sites. ({error})
+#. text in the Download video window
+#. the Download video window: YouTube listed no format for the video, or asked for the page to be reloaded, though it had the browser's cookies (or none may be used); {error} = yt-dlp's words
+#. {error} = an error message (keep the braces as they are)
+	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or later. ({error})	YouTube didn't give this video. yt-dlp may be out of date (Helpers... → Check for updates), or a VPN or a network many people share may be why: look it up again without it, or later. ({error})
 #. text in helpers.rs
 	YouTube makes yt-dlp run a piece of JavaScript before it lists its videos, and this computer has nothing to run it with. Node.js does.	YouTube makes yt-dlp run a piece of JavaScript before it lists its videos, and this computer has nothing to run it with. Node.js does.
 #. text in the Download video window
@@ -9099,7 +9322,7 @@
 #. text in countries.rs
 #. a country's name (where a download's server is)
 	Zimbabwe	Zimbabwe
-#. text in zipphone.rs; text in zippreview.rs
+#. text in zipphone.rs; window title in zippreview.rs
 #. title of the window that lists the files inside a ZIP on its server, to tick those to download (#1775)
 	Zip preview	Zip preview
 #. text in the Options window
@@ -9133,9 +9356,6 @@
 #. text in whereis.rs
 #. the tooltip of where a download's server is: {cdn} is a content delivery network's name (Cloudflare…)
 	{cdn} serves this file: the place is its server's, often near you, not the site owner's.	{cdn} serves this file: the place is its server's, often near you, not the site owner's.
-#. text in torrent downloads
-#. a torrent's Peers tab: {client} = the peer's torrent program (e.g. qBittorrent 5.0), and the connection to it is encrypted
-	{client}, encrypted	{client}, encrypted
 #. text in the download list
 #. {column} = a column title (keep the braces as they are)
 	{column} contains	{column} contains
@@ -9223,6 +9443,10 @@
 #. text in phonesystem.rs
 #. the phone's dialog: {file} leaves the queue but stays in the downloads
 	{file} leaves this queue. It stays in Downloads, where you can start it yourself.	{file} leaves this queue. It stays in Downloads, where you can start it yourself.
+#. message or event log entry in the main window
+#. Torrent settings' watched folder: the torrent was added, but its .torrent file couldn't be renamed or sent to the bin; {file} its name, {error} why
+#. {error} = an error message (keep the braces as they are)
+	{file} was added, but the file stays as it is: {error}	{file} was added, but the file stays as it is: {error}
 #. text in a dialog box
 	{file} was moved elsewhere by dragging it out of MDM, and MDM couldn't learn where. Look for it where you dropped it.	{file} was moved elsewhere by dragging it out of MDM, and MDM couldn't learn where. Look for it where you dropped it.
 #. message or event log entry in the main window
@@ -9343,9 +9567,9 @@
 #. text in the Download video window
 #. in Download video's Sound list and the browser's video menu: the video's own sound, the language it was made in (the others are dubbed); {language} is the language's name
 	{language}, original	{language}, original
-#. text in phonetorrent.rs; text in a download's progress window
-#. {live} = peers connected now; {known} = peers heard of
-	{live} connected, {known} known	{live} connected, {known} known
+#. text in swarm.rs
+#. a torrent's peers: {live} = connected now; of those, {seeds} have the whole torrent and {others} are still downloading it; {known} = peers heard of
+	{live} connected (seeds: {seeds}, others: {others}), {known} known	{live} connected (seeds: {seeds}, others: {others}), {known} known
 #. text in the Scheduler window
 #. the calendar's title: {month} = a month's name, {year} = its year
 	{month} {year}	{month} {year}
@@ -9440,18 +9664,6 @@
 #. the phone's Settings, under Connection: how many connections a download opens, "8 connections"
 #. {n} = a number (keep the braces as they are)
 	{n} connections per download	{n} connections per download
-#. text in phonedl.rs
-#. the phone's message after downloads and their files were deleted, with Undo
-#. {n} = a number (keep the braces as they are)
-	{n} download and its file deleted	{n} download and its file deleted
-#. text in phonedl.rs
-#. the phone's message after Pause all, with Undo
-#. {n} = a number (keep the braces as they are)
-	{n} download paused	{n} download paused
-#. text in phonedl.rs
-#. the phone's message after downloads were removed from the list, with Undo
-#. {n} = a number (keep the braces as they are)
-	{n} download removed	{n} download removed
 #. text in statswin.rs
 #. Statistics window: lines of the record that couldn't be read (cut short, edited); {n} is how many
 #. {n} = a number (keep the braces as they are)
@@ -9582,10 +9794,6 @@
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 	{site} is getting too many requests from this computer: try again later.	{site} is getting too many requests from this computer: try again later.
 #. text in the Link grabber window
-#. Link grabber, a Hugging Face repository's or GitHub release's status (the cell's hover tip): the site ({site}: "Hugging Face", "GitHub") lets only so many requests through from a computer without an account; {n} minutes to wait
-#. {site} = a web site's name such as "example.com"; {n} = a number (keep the braces as they are)
-	{site} lets only so many requests through without an account: try again in {n} minute.	{site} lets only so many requests through without an account: try again in {n} minute.
-#. text in the Link grabber window
 #. Link grabber, a Hugging Face repository's or GitHub release's status (the cell's hover tip): the site ({site}) lets only so many requests through without an account, and didn't say for how long
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 	{site} lets only so many requests through without an account: try again later.	{site} lets only so many requests through without an account: try again later.
@@ -9597,6 +9805,10 @@
 #. Link grabber, a Hugging Face repository's or GitHub release's status: the site's ({site}) answer wasn't what it sends (changed, cut, or not its own)
 #. {site} = a web site's name such as "example.com" (keep the braces as they are)
 	{site}'s list of files couldn't be read.	{site}'s list of files couldn't be read.
+#. text in settingsio.rs
+#. Import settings: a site rule ({site}) of the file has the check box {box} ticked; this computer's rule for the site has a sign-in the file doesn't, so the box is left unticked. {box}: the check box's own text, as in the Site rule window
+#. {site} = a web site's name such as "example.com" (keep the braces as they are)
+	{site}: this computer's own sign-in is kept, so "{box}" stays off	{site}: this computer's own sign-in is kept, so "{box}" stays off
 #. text in a download's Properties window
 #. {size} = a file size such as "4.2 MB"; {bytes} = a number of bytes (keep the braces as they are)
 	{size} ({bytes} Bytes)	{size} ({bytes} Bytes)
@@ -9642,6 +9854,9 @@
 #. RSS feeds window, under the rules: a rule's article could not be added, with why
 #. {error} = an error message (keep the braces as they are)
 	{title}: not added: {error}	{title}: not added: {error}
+#. text in swarm.rs
+#. how much a torrent sent to others: {total} = in all, {now} = the part sent since it last started ("1.2 GB in all, 300 MB since it last started")
+	{total} in all, {now} since it last started	{total} in all, {now} since it last started
 #. text in errors.rs
 #. an error: {what} (e.g. "ftps://", "Video pages (yt-dlp)") can't be held to the chosen network adapter yet, so it isn't sent; {adapter} its name
 	{what} can't go through a chosen network adapter ({adapter}) yet	{what} can't go through a chosen network adapter ({adapter}) yet
@@ -9680,6 +9895,9 @@ column	Queue	Queue
 #. column title in the download list in the download list
 #. column title: the folder the download is saved in
 column	Save To	Save To
+#. column title in the download list in the download list
+#. column title: how many other computers have the whole torrent and share it (seeds)
+column	Seeds	Seeds
 #. column title in the download list in the download list
 #. column title: what a torrent has sent to peers against what it took
 column	Share ratio	Share ratio
@@ -10365,6 +10583,9 @@ extension	This system can't do that.	This system can't do that.
 #. in the Downloads tab of the toolbar button's popup (the list of Mister Download Manager's newest downloads) when the app is too old to list its downloads here
 extension	This version can't list its downloads here yet.	This version can't list its downloads here yet.
 #. text in the browser extension
+#. command in the menu of the download button over a video, shown when the site has a picture of the video (its thumbnail, its cover): saves only that picture (as a .jpg file), no video and no sound, without opening the app's window; also the short name of that download shown on the button afterwards
+extension	Thumbnail only	Thumbnail only
+#. text in the browser extension
 #. button on the download button over a video when it is off on this web site: turns it on again here; verb; very short
 extension	Turn on	Turn on
 #. text in the browser extension
@@ -10511,6 +10732,9 @@ key	Shift+F10 / Menu	Shift+F10 / Menu
 key	Shift+Up / Shift+Down	Shift+Up / Shift+Down
 #. key name or combination in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. translate key names as the keyboard shows them (e.g. Strg for Ctrl)
+key	Space	Space
+#. key name or combination in the Help menu's windows (About, updates, shortcuts, Tell a friend)
+#. translate key names as the keyboard shows them (e.g. Strg for Ctrl)
 key	Tab / Shift+Tab	Tab / Shift+Tab
 #. key name or combination in the Help menu's windows (About, updates, shortcuts, Tell a friend)
 #. translate key names as the keyboard shows them (e.g. Strg for Ctrl)
@@ -10525,6 +10749,7 @@ menu	&About Mister Download Manager	&About Mister Download Manager
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Add new download	&Add new download
 #. menu command in the main window
+#. View → Layout direction: menus, lists and buttons run as the interface language is written (right to left in Arabic, Hebrew, Persian...). Also Window system → Automatic
 #. View → Window system: MDM chooses the window system itself at each start
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Automatic	&Automatic
@@ -10548,6 +10773,11 @@ menu	&Columns...	&Columns...
 #. menu command in standard windows
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Copy	&Copy
+#. menu command in the main window
+#. View → Toolbar: opens the window that chooses the toolbar's buttons and their order
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+#. the trailing ... means it opens a window: keep it
+menu	&Customize...	&Customize...
 #. menu command in standard windows
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Delete	&Delete
@@ -10586,10 +10816,26 @@ menu	&Keyboard shortcuts	&Keyboard shortcuts
 #. the trailing ... means it opens a window: keep it
 menu	&Language...	&Language...
 #. menu command in the main window
+#. View → Toolbar: the size of the toolbar's icons
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Large icons	&Large icons
+#. menu command in the main window
+#. View → Layout direction: menus, lists and buttons start at the left, as in English, whatever the language
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Left to right	&Left to right
+#. menu command in the main window
 #. Tasks menu: open Link grabber (links in packages, to tick before adding)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
 menu	&Link grabber...	&Link grabber...
+#. menu command in the main window
+#. View menu: a check item; mini mode, a small window of the running downloads that can stay while the main window is hidden
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Mini mode	&Mini mode
+#. menu command in the main window
+#. View → Toolbar: the buttons show their icon alone
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&No text	&No text
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Options	&Options
@@ -10615,6 +10861,10 @@ menu	&Reset columns	&Reset columns
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Restore	&Restore
 #. menu command in the main window
+#. View → Layout direction: menus, lists and buttons start at the right, as in Arabic, whatever the language
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Right to left	&Right to left
+#. menu command in the main window
 #. Tasks menu: the RSS feeds window (feeds of torrents, and rules that add them)
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #. the trailing ... means it opens a window: keep it
@@ -10626,6 +10876,10 @@ menu	&Scheduler and queues	&Scheduler and queues
 #. right-click menu of a download window's tab row: bring back the tabs taken off with "Hide tab"
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Show hidden tabs	&Show hidden tabs
+#. menu command in the main window
+#. View → Toolbar: a check item: the toolbar shows in the main window
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	&Show toolbar	&Show toolbar
 #. menu command in the main window
 #. View → Text: letters drawn smooth, as Windows' modern apps draw them, anti-aliased at any size
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
@@ -10641,6 +10895,7 @@ menu	&Stop Download	&Stop Download
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&System font	&System font
 #. menu command in the main window
+#. View menu: a check item: MDM's icon in the notification area (system tray) shows
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	&Tray icon	&Tray icon
 #. menu command in the main window
@@ -10698,6 +10953,9 @@ menu	Adwaita	Adwaita
 #. menu command in the main window
 #. View → Theme: a style theme's name (Windows 7's glassy look), a name: keep "Aero" as written
 menu	Aero	Aero
+#. menu command in the main window
+#. View menu: a check item; dark mode on, whatever the system's setting
+menu	Always dark	Always dark
 #. menu command in the main window
 #. View → Draw with: a greyed note under the choices; the choice takes effect when MDM is started again
 menu	Applies the next time MDM starts	Applies the next time MDM starts
@@ -10767,6 +11025,9 @@ menu	Classic	Classic
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Clear all &filters	Clear all &filters
+#. menu command in the main window
+#. right-click menu: copy the selected downloads' addresses (links) to the clipboard
+menu	Copy address	Copy address
 #. menu command in the main window
 menu	Copy magnet link	Copy magnet link
 #. menu command in the main window
@@ -10883,6 +11144,10 @@ menu	Its first frame didn't show within 10 seconds	Its first frame didn't show w
 #. menu command in the main window
 #. View → Draw with: a greyed note under "… didn't start here"; why: MDM crashed or was closed while starting with it
 menu	Its last start ended before its first frame	Its last start ended before its first frame
+#. menu command in the main window
+#. View menu: submenu choosing which side the windows' menus, lists and buttons start at (left to right or right to left); the text itself doesn't change
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	Layout &direction	Layout &direction
 #. menu command in the main window
 #. View → Theme: a style theme's name (Windows XP's look), a name: keep "Luna" as written
 menu	Luna	Luna
@@ -11011,6 +11276,10 @@ menu	S&cheduler	S&cheduler
 #. the trailing ... means it opens a window: keep it
 menu	S&ettings...	S&ettings...
 #. menu command in the main window
+#. View → Toolbar: the size of the toolbar's icons
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	S&mall icons	S&mall icons
+#. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	S&top queue	S&top queue
 #. menu command in the main window
@@ -11054,6 +11323,8 @@ menu	Software (llvmpipe) draws from the next start	Software (llvmpipe) draws fro
 #. menu command in the main window
 #. View → Draw with: a greyed note; what draws the windows: Mesa's software renderer, llvmpipe (keep the name), because no graphics card here has a driver MDM can draw with
 menu	Software (llvmpipe): no graphics card here has a driver for MDM	Software (llvmpipe): no graphics card here has a driver for MDM
+#. menu command in phone.rs
+menu	Sort	Sort
 #. menu command in the main window
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 menu	Speed &Limiter	Speed &Limiter
@@ -11089,6 +11360,14 @@ menu	Tell a &friend	Tell a &friend
 #. menu command in the main window
 #. verb: read the downloaded archive (zip, 7z, rar) back and check that none of its files is damaged
 menu	Test archive	Test archive
+#. menu command in the main window
+#. View → Toolbar: each button's text is beside its icon
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	Text &beside the icons	Text &beside the icons
+#. menu command in the main window
+#. View → Toolbar: each button's text is under its icon
+#. & marks the keyboard shortcut letter: keep one & before a letter of the translation
+menu	Text &under the icons	Text &under the icons
 #. menu command in the main window
 #. View → Draw with: a greyed note under "… didn't start here"; why: the graphics card stopped working twice (a driver update or reset)
 menu	The graphics card was lost twice in 10 minutes	The graphics card was lost twice in 10 minutes

@@ -363,7 +363,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
  "wl-clipboard-rs",
  "x11rb 0.13.2",
 ]
@@ -998,16 +998,16 @@ dependencies = [
 
 [[package]]
 name = "breakpad-symbols"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2dae6ece2d0e62389d1b24953ee54da7e385cf56653324304afd6c89c4bc73b5"
+checksum = "167612aca7ae05ef8d25d548b975f73ef80bf288a810fa0af36366db872935bb"
 dependencies = [
  "async-trait",
  "cachemap2",
  "circular",
  "debugid",
  "futures-util",
- "minidump-common 0.27.0",
+ "minidump-common 0.28.1",
  "nom 7.1.3",
  "range-map",
  "thiserror 2.0.21",
@@ -1724,8 +1724,6 @@ dependencies = [
 [[package]]
 name = "crash-handler"
 version = "0.8.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b9897480a6a7009a9ca940c1813daf2755d8a3e6857e5ac4fd0ae526ff5682d1"
 dependencies = [
  "cfg-if",
  "crash-context",
@@ -2089,7 +2087,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.101.0",
 ]
 
 [[package]]
@@ -2178,7 +2176,7 @@ checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 [[package]]
 name = "ecolor"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "bytemuck",
  "emath",
@@ -2187,7 +2185,7 @@ dependencies = [
 [[package]]
 name = "eframe"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2223,7 +2221,7 @@ dependencies = [
 [[package]]
 name = "egui"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "accesskit",
  "ahash",
@@ -2242,7 +2240,7 @@ dependencies = [
 [[package]]
 name = "egui-wgpu"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2261,7 +2259,7 @@ dependencies = [
 [[package]]
 name = "egui-winit"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "accesskit_winit",
  "arboard",
@@ -2286,7 +2284,7 @@ dependencies = [
 [[package]]
 name = "egui_extras"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "ahash",
  "egui",
@@ -2302,7 +2300,7 @@ dependencies = [
 [[package]]
 name = "egui_glow"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "bytemuck",
  "egui",
@@ -2315,7 +2313,7 @@ dependencies = [
 [[package]]
 name = "egui_system_font_provider"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "epaint",
  "fontique",
@@ -2344,7 +2342,7 @@ dependencies = [
 [[package]]
 name = "emath"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "bytemuck",
 ]
@@ -2423,7 +2421,7 @@ dependencies = [
 [[package]]
 name = "epaint"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 dependencies = [
  "ahash",
  "bytemuck",
@@ -2449,7 +2447,7 @@ dependencies = [
 [[package]]
 name = "epaint_default_fonts"
 version = "0.37.0"
-source = "git+https://github.com/anefzaoui/egui.git?rev=719d7c0cdcc5f48b8526aa2302d19bd5cb186f53#719d7c0cdcc5f48b8526aa2302d19bd5cb186f53"
+source = "git+https://github.com/anefzaoui/egui.git?rev=655ec1514968daea0c53d622d451889841952bd8#655ec1514968daea0c53d622d451889841952bd8"
 
 [[package]]
 name = "equivalent"
@@ -2464,7 +2462,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -2722,13 +2720,12 @@ dependencies = [
 
 [[package]]
 name = "framehop"
-version = "0.16.0"
+version = "0.17.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6f54fe4785e899d4d6f43793b151c63c5647240fc630b005509d2614a939f693"
+checksum = "8900ed2d6eb9ba0288d5407360d7627c84d1e941e681905f6aa72dc8c78fd6a4"
 dependencies = [
  "arrayvec",
  "cfg-if",
- "fallible-iterator",
  "gimli 0.33.0",
  "macho-unwind-info",
  "pe-unwind-info",
@@ -3552,9 +3549,9 @@ dependencies = [
 
 [[package]]
 name = "http"
-version = "1.5.0"
+version = "1.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "918d3568bebf352712bc2ef3d46a8bcf1a75b373be6539de198e9105cbbf9ce0"
+checksum = "a07dc2d082802d1782faa5b3c8ac252f3a4fc89f51e76c3f37dc2d1a5b857c05"
 dependencies = [
  "bytes",
  "itoa",
@@ -4494,7 +4491,7 @@ dependencies = [
 [[package]]
 name = "librqbit"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "arc-swap",
@@ -4558,7 +4555,7 @@ dependencies = [
 [[package]]
 name = "librqbit-bencode"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "arrayvec",
@@ -4574,7 +4571,7 @@ dependencies = [
 [[package]]
 name = "librqbit-buffers"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "bytes",
  "librqbit-clone-to-owned",
@@ -4585,7 +4582,7 @@ dependencies = [
 [[package]]
 name = "librqbit-clone-to-owned"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "bytes",
 ]
@@ -4593,7 +4590,7 @@ dependencies = [
 [[package]]
 name = "librqbit-core"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "bytes",
@@ -4621,7 +4618,7 @@ dependencies = [
 [[package]]
 name = "librqbit-dht"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "backon",
@@ -4668,7 +4665,7 @@ dependencies = [
 [[package]]
 name = "librqbit-lsd"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "atoi",
@@ -4687,7 +4684,7 @@ dependencies = [
 [[package]]
 name = "librqbit-peer-protocol"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "bitvec",
@@ -4707,7 +4704,7 @@ dependencies = [
 [[package]]
 name = "librqbit-sha1-wrapper"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "assert_cfg",
  "aws-lc-rs",
@@ -4716,7 +4713,7 @@ dependencies = [
 [[package]]
 name = "librqbit-tracker-comms"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "async-stream",
@@ -4744,7 +4741,7 @@ dependencies = [
 [[package]]
 name = "librqbit-upnp"
 version = "9.1.0"
-source = "git+https://github.com/anefzaoui/rqbit.git?rev=088b5c987a2ded11c0141cbe806e570d11e90c4f#088b5c987a2ded11c0141cbe806e570d11e90c4f"
+source = "git+https://github.com/anefzaoui/rqbit.git?rev=8b3065ba84a4b19f9e2d626a4e3f3795df5547a0#8b3065ba84a4b19f9e2d626a4e3f3795df5547a0"
 dependencies = [
  "anyhow",
  "bstr",
@@ -4985,6 +4982,7 @@ version = "0.6.1"
 dependencies = [
  "arboard",
  "base64 0.23.1",
+ "block2 0.6.2",
  "brotli 9.1.3",
  "brotli-decompressor 6.4.1",
  "chrono",
@@ -5020,6 +5018,7 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-core-foundation",
  "objc2-foundation 0.3.2",
+ "objc2-quick-look-ui",
  "open",
  "percent-encoding",
  "qrcodegen",
@@ -5070,6 +5069,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "tracing",
+ "tracing-subscriber",
  "url",
 ]
 
@@ -5351,6 +5351,8 @@ dependencies = [
  "flate2",
  "futures",
  "hex",
+ "httpdate",
+ "image",
  "lzma-rs",
  "mdm-engine",
  "mdm-ipc",
@@ -5481,14 +5483,14 @@ dependencies = [
 
 [[package]]
 name = "minidump"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a03516f742a87e757019a3019707b38900663397d63cdb0442721c5dbd29ed6b"
+checksum = "6bc34398dcbd6ee79f60351ad564b8910cb9018e3a65e3f6983f82b544df3f31"
 dependencies = [
  "debugid",
  "encoding_rs",
  "memmap2",
- "minidump-common 0.27.0",
+ "minidump-common 0.28.1",
  "num-traits",
  "procfs-core",
  "prost 0.14.4",
@@ -5508,7 +5510,7 @@ checksum = "2e16d10087ae9e375bad7a40e8ef5504bc08e808ccc6019067ff9de42a84570f"
 dependencies = [
  "bitflags 2.13.2",
  "debugid",
- "num-derive 0.4.2",
+ "num-derive",
  "num-traits",
  "range-map",
  "scroll 0.12.0",
@@ -5517,13 +5519,13 @@ dependencies = [
 
 [[package]]
 name = "minidump-common"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c8e6411f30cf59f8a4815820a9b5d0c38962a719f5c43f80f5afbb71e791af16"
+checksum = "5a711e07d3649e1570a5de13916c348c54f1cafa32367d99e1ed0dab2f4d192b"
 dependencies = [
  "bitflags 2.13.2",
  "debugid",
- "num-derive 0.5.1",
+ "num-derive",
  "num-traits",
  "range-map",
  "scroll 0.13.0",
@@ -5532,16 +5534,16 @@ dependencies = [
 
 [[package]]
 name = "minidump-processor"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "18ca2c7f6f820b83a1e4916178aa678eded0b9aad0eab1e1a71f573283a13ff0"
+checksum = "cafb82557bf4067d332ceb16b76bac0a3d4317ce291b40c2ad4f8d601b2b0cd1"
 dependencies = [
  "async-trait",
  "breakpad-symbols",
  "debugid",
  "futures-util",
  "minidump",
- "minidump-common 0.27.0",
+ "minidump-common 0.28.1",
  "minidump-unwind",
  "scroll 0.13.0",
  "serde",
@@ -5553,9 +5555,9 @@ dependencies = [
 
 [[package]]
 name = "minidump-unwind"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4a98fe0ffc82b1f29b0f9510fceb345b90f87820cb7923b06a74280abee4a45f"
+checksum = "195bec800a8152f043d7426e191b847f2f972b85eba3f79c0b0a95b0ab7ec8cd"
 dependencies = [
  "async-trait",
  "breakpad-symbols",
@@ -5564,7 +5566,7 @@ dependencies = [
  "futures-util",
  "memmap2",
  "minidump",
- "minidump-common 0.27.0",
+ "minidump-common 0.28.1",
  "object 0.40.0",
  "scroll 0.13.0",
  "tracing",
@@ -5867,7 +5869,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5918,17 +5920,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
-]
-
-[[package]]
-name = "num-derive"
-version = "0.5.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e4e98dc3b890f6c23a0f9d3d491a2823d0dea0fa656302a13dd225fa924112a8"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.10",
 ]
 
 [[package]]
@@ -6259,6 +6250,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-quick-look-ui"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ef5bce23577f7bcbb88339d4f4fcba83bcc376ca6a7f556d1707e49e7986d329"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-symbols"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -6450,7 +6452,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d8fae84b431384b68627d0f9b3b1245fcf9f46f6c0e3dc902e9dce64edd1967"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7143,7 +7145,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7793,7 +7795,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7852,7 +7854,7 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "webpki-root-certs",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -8831,7 +8833,7 @@ dependencies = [
  "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10110,7 +10112,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -10479,7 +10481,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 [[package]]
 name = "winit"
 version = "0.30.13"
-source = "git+https://github.com/anefzaoui/winit.git?rev=1330a5c5d6f98cd37543ee1275371e9fef64989e#1330a5c5d6f98cd37543ee1275371e9fef64989e"
+source = "git+https://github.com/anefzaoui/winit.git?rev=fb07bfc82ec99593dbde89541297d293dbd1a87f#fb07bfc82ec99593dbde89541297d293dbd1a87f"
 dependencies = [
  "ahash",
  "android-activity",

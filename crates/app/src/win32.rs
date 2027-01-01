@@ -691,7 +691,7 @@ mod event_target_tests {
         // The only event loop of this test program (winit makes one per process).
         let mut builder = EventLoop::<eframe::UserEvent>::with_user_event();
         event_loop_hook()(&mut builder);
-        let event_loop = builder.with_any_thread(true).build().unwrap();
+        let mut event_loop = builder.with_any_thread(true).build().unwrap();
         assert!(
             CBT_HOOK.with(|h| h.get()).is_null(),
             "the hook goes once winit's window is made"
@@ -733,14 +733,15 @@ mod event_target_tests {
                 "still painted where it is"
             );
         }
-        the_wheel_reaches_a_popup_through_winit(event_loop);
+        the_wheel_reaches_a_popup_through_winit(&mut event_loop);
+        a_pointer_back_where_it_left_is_told(&mut event_loop);
     }
 
     /// [`event_loop_hook`] in winit's own loop (here, as a test program has only one): the wheel
     /// queued for a dialog while a popup is under the pointer is the popup's, once, and one
     /// queued for the popup itself too.
     fn the_wheel_reaches_a_popup_through_winit(
-        mut event_loop: egui_winit::winit::event_loop::EventLoop<eframe::UserEvent>,
+        event_loop: &mut egui_winit::winit::event_loop::EventLoop<eframe::UserEvent>,
     ) {
         use super::wheel_to_popup_tests::{Off, at, got};
         use egui_winit::winit::platform::pump_events::EventLoopExtPumpEvents;
@@ -757,6 +758,70 @@ mod event_target_tests {
         event_loop.pump_events(Some(std::time::Duration::ZERO), |_, _| {});
         let once = (popup.0 as isize, WM_MOUSEWHEEL, turn, over);
         assert_eq!(got(), [once, once]);
+    }
+
+    /// The pointer leaves a window and comes back to the very point it left from (a remote
+    /// desktop's jumps, #2728): winit says where it is again. It took that move for one of
+    /// Windows' spurious ones, and egui, which forgets the place as the pointer leaves, dropped
+    /// the next click: an open drop-down list stayed open.
+    fn a_pointer_back_where_it_left_is_told(
+        event_loop: &mut egui_winit::winit::event_loop::EventLoop<eframe::UserEvent>,
+    ) {
+        use super::wheel_to_popup_tests::at;
+        use egui_winit::winit::dpi::{PhysicalPosition, PhysicalSize};
+        use egui_winit::winit::event::{Event, WindowEvent};
+        use egui_winit::winit::platform::pump_events::EventLoopExtPumpEvents;
+        use egui_winit::winit::window::Window;
+        use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_MOUSEMOVE};
+        let title = format!("mdm pointer test {}", std::process::id());
+        let mut window: Option<Window> = None;
+        #[allow(deprecated)] // the closure form, as above
+        event_loop.pump_events(Some(std::time::Duration::ZERO), |_, target| {
+            window.get_or_insert_with(|| {
+                target
+                    .create_window(
+                        Window::default_attributes()
+                            .with_title(title.as_str())
+                            .with_visible(false)
+                            .with_position(PhysicalPosition::new(-24000, -24000))
+                            .with_inner_size(PhysicalSize::new(300, 200)),
+                    )
+                    .unwrap()
+            });
+        });
+        let window = window.expect("made in the loop's first event");
+        let hwnd = find_own_window(&title).expect("found by its title");
+        for (msg, place) in [
+            (WM_MOUSEMOVE, at(20, 10)),
+            (WM_MOUSELEAVE, 0),
+            (WM_MOUSEMOVE, at(20, 10)),
+        ] {
+            // SAFETY: a message posted to a window of this thread.
+            assert_ne!(unsafe { PostMessageW(hwnd, msg, 0, place) }, 0);
+        }
+        // Where the pointer is after each event; none: gone. (Windows may add a leave of its own:
+        // the real pointer isn't there.)
+        let mut told = Vec::new();
+        #[allow(deprecated)]
+        event_loop.pump_events(Some(std::time::Duration::ZERO), |event, _| {
+            let Event::WindowEvent { window_id, event } = event else {
+                return;
+            };
+            if window_id != window.id() {
+                return;
+            }
+            match event {
+                WindowEvent::CursorMoved { position, .. } => {
+                    told.push(Some((position.x as i32, position.y as i32)));
+                }
+                WindowEvent::CursorLeft { .. } => told.push(None),
+                _ => {}
+            }
+        });
+        told.dedup();
+        let here = Some((20, 10));
+        assert!(told.starts_with(&[here, None, here]), "told: {told:?}");
     }
 }
 
@@ -933,6 +998,89 @@ mod session_end_tests {
             assert_eq!(ran.borrow().len(), 1, "once");
             DestroyWindow(hwnd);
         }
+    }
+}
+
+/// Wait for `later` (the crash monitor's thread that hears MDM) once the report window is closed,
+/// serving this thread's windows meanwhile. eframe keeps winit's event loop for the thread's life,
+/// and with it winit's own top-level window: unserved, it would hold up every program that sends
+/// a message to all windows and waits for the answers. Sleeps until a message or the thread's end.
+#[allow(unsafe_code)]
+pub fn wait_without_window(later: std::thread::JoinHandle<()>) -> std::thread::Result<()> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+    use windows_sys::Win32::System::Threading::INFINITE;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        DispatchMessageW, MSG, MsgWaitForMultipleObjects, PM_REMOVE, PeekMessageW, QS_ALLINPUT,
+    };
+    let thread = later.as_raw_handle() as HANDLE;
+    loop {
+        // SAFETY: this thread's own message loop, and a wait on the handle `later` keeps open.
+        let woke = unsafe {
+            let mut msg: MSG = zeroed();
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
+                DispatchMessageW(&msg);
+            }
+            MsgWaitForMultipleObjects(1, &thread, 0, INFINITE, QS_ALLINPUT)
+        };
+        // One past the handles: a message. Else the thread ended (or the wait failed: joined).
+        if woke != WAIT_OBJECT_0 + 1 {
+            return later.join();
+        }
+    }
+}
+
+#[cfg(test)]
+mod wait_without_window_tests {
+    use super::*;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, SMTO_NORMAL, SendMessageTimeoutW, WM_NULL, WS_POPUP,
+    };
+
+    /// #3407: the crash monitor's thread, its report window closed, still answers for the
+    /// top-level window that stays on it, and goes on when the thread it waits for ends.
+    #[test]
+    fn a_window_left_behind_is_answered_for_until_the_wait_ends() {
+        let (window, its) = std::sync::mpsc::channel();
+        let (end, ended) = std::sync::mpsc::channel::<()>();
+        let monitor = std::thread::spawn(move || {
+            let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+            // SAFETY: a hidden window of the system's own class, on this thread, off the
+            // screens; it goes with the thread.
+            let hwnd = unsafe {
+                CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    std::ptr::null(),
+                    WS_POPUP,
+                    -20000,
+                    -20000,
+                    10,
+                    10,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                )
+            };
+            window.send(hwnd as usize).unwrap();
+            wait_without_window(std::thread::spawn(move || {
+                let _ = ended.recv();
+            }))
+        });
+        let hwnd = its.recv().unwrap() as HWND;
+        assert!(!hwnd.is_null());
+        for n in 0..3 {
+            let mut result = 0;
+            // SAFETY: a message without content to the window above; `result` outlives the call,
+            // which fails after 10 s without an answer.
+            let answered = unsafe {
+                SendMessageTimeoutW(hwnd, WM_NULL, 0, 0, SMTO_NORMAL, 10_000, &mut result)
+            };
+            assert_ne!(answered, 0, "message {n} wasn't answered in 10 s");
+        }
+        drop(end);
+        assert!(monitor.join().unwrap().is_ok());
     }
 }
 
@@ -8541,6 +8689,205 @@ mod taskbar_tests {
         }
     }
 
+    /// What the stand-in taskbar of [`windows_beside_a_silent_taskbar`] was told of windows'
+    /// buttons: the shell hook's code (1 a window came, 2 it went) and the window.
+    static TOLD: std::sync::Mutex<Vec<(usize, isize)>> = std::sync::Mutex::new(Vec::new());
+
+    unsafe extern "system" fn taskbar_proc(
+        hwnd: super::HWND,
+        msg: u32,
+        wparam: super::WPARAM,
+        lparam: super::LPARAM,
+    ) -> super::LRESULT {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{DefWindowProcW, RegisterWindowMessageW};
+        let hook: Vec<u16> = "SHELLHOOK\0".encode_utf16().collect();
+        // SAFETY: a NUL-ended name; then the message passed on as it came.
+        unsafe {
+            if msg == RegisterWindowMessageW(hook.as_ptr()) {
+                TOLD.lock().unwrap().push((wparam, lparam));
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+    }
+
+    /// #2728: a new window tells Explorer's taskbar about its button, which waits for as long as
+    /// Explorer doesn't answer. On a desktop of its own, whose only taskbar is a stand-in that
+    /// takes no message for 5 s, winit makes a window with a button and one without. The one
+    /// without is told to the taskbar once it answers again.
+    #[test]
+    #[ignore = "child process for a_new_window_does_not_wait_for_explorer"]
+    fn windows_beside_a_silent_taskbar() {
+        use egui_winit::winit::event_loop::EventLoop;
+        use egui_winit::winit::platform::windows::{
+            EventLoopBuilderExtWindows, WindowAttributesExtWindows,
+        };
+        use egui_winit::winit::window::Window;
+        use std::sync::mpsc::channel;
+        use std::time::{Duration, Instant};
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            CreateWindowExW, DispatchMessageW, FindWindowW, GetMessageW, RegisterClassW, SetPropW,
+            WNDCLASSW, WS_POPUP,
+        };
+        let class: Vec<u16> = "Shell_TrayWnd\0".encode_utf16().collect();
+        // SAFETY: a NUL-ended name. The user's own taskbar must not be here to be told anything.
+        let real = unsafe { FindWindowW(class.as_ptr(), std::ptr::null()) };
+        assert!(real.is_null(), "on a desktop with a taskbar already");
+        let (up, is_up) = channel();
+        let (answer, answers) = channel::<()>();
+        std::thread::spawn(move || {
+            let band: Vec<u16> = "TaskbandHWND\0".encode_utf16().collect();
+            // SAFETY: a class and a hidden window of this thread; the names outlive the calls; the
+            // message is a local.
+            unsafe {
+                let mut made: WNDCLASSW = std::mem::zeroed();
+                made.lpfnWndProc = Some(taskbar_proc);
+                made.lpszClassName = class.as_ptr();
+                assert_ne!(RegisterClassW(&made), 0);
+                let taskbar = CreateWindowExW(
+                    0,
+                    class.as_ptr(),
+                    std::ptr::null(),
+                    WS_POPUP,
+                    0,
+                    0,
+                    10,
+                    10,
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null_mut(),
+                    std::ptr::null(),
+                );
+                assert!(!taskbar.is_null());
+                // How the shell's ITaskbarList finds the part of the taskbar with the buttons.
+                assert_ne!(SetPropW(taskbar, band.as_ptr(), taskbar), 0);
+                up.send(()).unwrap();
+                let _ = answers.recv_timeout(Duration::from_secs(5));
+                let mut msg = std::mem::zeroed();
+                while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {
+                    DispatchMessageW(&msg);
+                }
+            }
+        });
+        is_up.recv().unwrap();
+        let event_loop = EventLoop::builder().with_any_thread(true).build().unwrap();
+        let mut windows = Vec::new();
+        let mut took = Vec::new();
+        for skip in [false, true] {
+            let attributes = Window::default_attributes()
+                .with_visible(false)
+                .with_skip_taskbar(skip);
+            let start = Instant::now();
+            #[allow(deprecated)] // Without running the loop: only the making is timed.
+            windows.push(event_loop.create_window(attributes).unwrap());
+            took.push(start.elapsed().as_millis());
+        }
+        assert!(
+            took.iter().all(|ms| *ms < 2000),
+            "ms to make a window with a taskbar button, and one without: {took:?}"
+        );
+        assert!(TOLD.lock().unwrap().is_empty(), "it took no message yet");
+        answer.send(()).unwrap();
+        let without = u64::from(windows[1].id()) as isize;
+        let until = Instant::now() + Duration::from_secs(20);
+        while !TOLD.lock().unwrap().contains(&(2, without)) {
+            assert!(
+                Instant::now() < until,
+                "window {without} has no button, the taskbar was told: {:?}",
+                TOLD.lock().unwrap()
+            );
+            std::thread::sleep(Duration::from_millis(20)); // sleep-ok: a poll interval
+        }
+    }
+
+    #[test]
+    fn a_new_window_does_not_wait_for_explorer() {
+        use std::ffi::c_void;
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{
+            CloseHandle, HANDLE_FLAG_INHERIT, SetHandleInformation,
+        };
+        use windows_sys::Win32::System::Threading::{
+            CREATE_NO_WINDOW, CreateProcessW, GetExitCodeProcess, PROCESS_INFORMATION,
+            STARTF_USESTDHANDLES, STARTUPINFOW, TerminateProcess, WaitForSingleObject,
+        };
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn CreateDesktopW(
+                name: *const u16,
+                device: *const u16,
+                mode: *const c_void,
+                flags: u32,
+                access: u32,
+                security: *const c_void,
+            ) -> *mut c_void;
+            fn CloseDesktop(desktop: *mut c_void) -> i32;
+        }
+        const GENERIC_ALL: u32 = 0x1000_0000;
+        let wide = |s: String| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let mut desktop = wide(format!("mdm-taskbar-test-{}", std::process::id()));
+        let mut line = wide(format!(
+            "\"{}\" --exact win32::taskbar_tests::windows_beside_a_silent_taskbar --ignored \
+             --nocapture",
+            std::env::current_exe().unwrap().display()
+        ));
+        let dir = tempfile::tempdir().unwrap();
+        let said = dir.path().join("said.txt");
+        let out = std::fs::File::create(&said).unwrap();
+        // SAFETY: NUL-ended texts and filled structures that outlive the calls; the desktop is
+        // never shown; every handle made here is closed here.
+        let code = unsafe {
+            let made = CreateDesktopW(
+                desktop.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                GENERIC_ALL,
+                std::ptr::null(),
+            );
+            assert!(!made.is_null(), "{}", std::io::Error::last_os_error());
+            SetHandleInformation(
+                out.as_raw_handle(),
+                HANDLE_FLAG_INHERIT,
+                HANDLE_FLAG_INHERIT,
+            );
+            let mut start: STARTUPINFOW = std::mem::zeroed();
+            start.cb = size_of::<STARTUPINFOW>() as u32;
+            start.lpDesktop = desktop.as_mut_ptr();
+            start.dwFlags = STARTF_USESTDHANDLES;
+            start.hStdOutput = out.as_raw_handle();
+            start.hStdError = out.as_raw_handle();
+            let mut child: PROCESS_INFORMATION = std::mem::zeroed();
+            let started = CreateProcessW(
+                std::ptr::null(),
+                line.as_mut_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+                CREATE_NO_WINDOW,
+                std::ptr::null(),
+                std::ptr::null(),
+                &start,
+                &mut child,
+            );
+            assert_ne!(started, 0, "{}", std::io::Error::last_os_error());
+            if WaitForSingleObject(child.hProcess, 60_000) != 0 {
+                TerminateProcess(child.hProcess, 99);
+                WaitForSingleObject(child.hProcess, 10_000);
+            }
+            let mut code = 0;
+            GetExitCodeProcess(child.hProcess, &mut code);
+            CloseHandle(child.hThread);
+            CloseHandle(child.hProcess);
+            CloseDesktop(made);
+            code
+        };
+        let said = std::fs::read_to_string(&said).unwrap();
+        assert!(
+            code == 0 && said.contains("1 passed"),
+            "exit {code}:\n{said}"
+        );
+    }
+
     #[test]
     #[ignore = "child process for foreign_taskbar_windows_are_never_written_or_framed"]
     fn foreign_taskbar_window_host() {
@@ -8720,7 +9067,7 @@ mod taskbar_tests {
                     let vid = ViewportId::from_hash_of(("progress", item.id));
                     let expected = crate::i18n::os_text(&format!(
                         "25% {}",
-                        crate::i18n::isolate(&item.file_name)
+                        crate::i18n::file_name(&item.file_name)
                     ));
                     if pass == 0 {
                         assert_eq!(*title, format!("mdm-progress-{}", item.id));
@@ -11946,8 +12293,49 @@ pub fn open_in(program: &std::path::Path, url: &str) {
     let program = program.to_owned();
     let url = url.to_owned();
     crate::launch::spawn("open browser", move || {
-        let _ = std::process::Command::new(program).arg(url).spawn();
+        let mut cmd = std::process::Command::new(&program);
+        if let Err(e) = crate::launch::start(cmd.arg(url)) {
+            tracing::warn!("{} didn't start: {e}", program.display());
+        }
     });
+}
+
+#[cfg(test)]
+mod stale_handle_tests {
+    use std::process::{Command, Stdio};
+
+    /// MDM given standard handles that aren't handles starts other programs, itself again among
+    /// them (#2733). In a process of its own: they are the whole process's.
+    #[test]
+    fn a_program_starts_with_stale_standard_handles() {
+        let out = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "win32::stale_handle_tests::stale_handles_host",
+                "--ignored",
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let text = String::from_utf8_lossy(&out.stdout);
+        // It ran, and its start worked.
+        assert!(text.contains("1 passed"), "{}: {text}", out.status);
+    }
+
+    /// The process of the test above, never run by itself.
+    #[test]
+    #[ignore = "run by a_program_starts_with_stale_standard_handles, in a process of its own"]
+    fn stale_handles_host() {
+        use windows_sys::Win32::System::Console::{STD_INPUT_HANDLE, SetStdHandle};
+        // SAFETY: only this process's own record of the handle changes: a value no handle has.
+        // Nothing here reads from it.
+        assert!(unsafe { SetStdHandle(STD_INPUT_HANDLE, 0x7fff_fff0_usize as *mut _) } != 0);
+        let mut again = Command::new(std::env::current_exe().unwrap());
+        // It starts and ends at once: no test has that name.
+        again.args(["--exact", "none"]);
+        let mut child = crate::launch::start(&mut again).expect("started");
+        assert!(child.wait().unwrap().success());
+    }
 }
 
 /// Windows' Group Policy "Do not preserve zone information in file attachments" (#813), as
@@ -12677,10 +13065,11 @@ pub fn open_power_options() {
     }
     use std::os::windows::process::CommandExt;
     crate::launch::spawn("power options", move || {
-        let _ = std::process::Command::new("control.exe")
-            .arg("powercfg.cpl,,3")
-            .creation_flags(0x0800_0000)
-            .spawn();
+        let mut cmd = std::process::Command::new("control.exe");
+        cmd.arg("powercfg.cpl,,3").creation_flags(0x0800_0000);
+        if let Err(e) = crate::launch::start(&mut cmd) {
+            tracing::warn!("power options didn't open: {e}");
+        }
     });
 }
 
@@ -12860,7 +13249,10 @@ pub fn text_rasterizer(
                 glyphs.lock().ok()?.glyph(req, rtl, smooth)
             },
         )
-        .with_priority(egui::epaint::text::FontPriority::Highest),
+        .with_priority(egui::epaint::text::FontPriority::Highest)
+        // The smooth look's widths have fractions: its letters go between two pixels too, or some
+        // of a word touch and others stand apart (#2729).
+        .with_subpixel_positioning(smooth),
     )
 }
 
@@ -13835,6 +14227,41 @@ mod classic_text_tests {
         let moved = g.glyph(&shifted, false, true).unwrap();
         assert_eq!(moved.advance_px, smooth.advance_px);
         assert_ne!(moved.bitmap.image.pixels, smooth.bitmap.image.pixels);
+    }
+
+    /// #2729: at 100 % a smooth word's letters are drawn where they are laid out: rounded to whole
+    /// pixels, "advanced" had a gap in one place and letters touching in another. The classic
+    /// look's widths are whole pixels, and so are its letters' places.
+    #[test]
+    fn smooth_letters_are_asked_for_between_two_pixels() {
+        let dir = std::env::var_os("WINDIR")
+            .map(|w| std::path::PathBuf::from(w).join("Fonts"))
+            .unwrap();
+        for smooth in [false, true] {
+            let r = super::text_rasterizer(dir.clone(), false, smooth).unwrap();
+            assert_eq!(r.subpixel_positioning, smooth);
+        }
+        // A whole pixel asked is the same picture one pixel further, and between the two the ink
+        // goes on to the right. How far isn't measured: the greys aren't linear.
+        let mut g = glyphs();
+        let f = FontFamily::Name("tahoma".into());
+        let mut drawn = |offset: f32| {
+            let mut asked = req("l", &f, 11.0);
+            asked.subpixel_offset_px = offset;
+            let b = g.glyph(&asked, false, true).unwrap().bitmap;
+            let (mut sum, mut at) = (0.0, 0.0);
+            for (i, p) in b.image.pixels.iter().enumerate() {
+                let ink = f32::from(p.a());
+                sum += ink;
+                at += ink * ((i % b.image.size[0]) as f32 + b.offset_px.x);
+            }
+            (b, at / sum)
+        };
+        let [(start, a), (_, b), (_, c), (_, d), (whole, e)] =
+            [0.0, 0.25, 0.5, 0.75, 1.0].map(&mut drawn);
+        assert!(a < b && b < c && c < d && d < e, "{:?}", [a, b, c, d, e]);
+        assert_eq!(whole.image.pixels, start.image.pixels);
+        assert_eq!(whole.offset_px.x, start.offset_px.x + 1.0);
     }
 
     #[test]
@@ -15833,15 +16260,12 @@ pub mod netcheck {
         let system = std::env::var_os("SystemRoot")
             .map(|r| Path::new(&r).join("System32").join("control.exe"))
             .unwrap_or_else(|| "control.exe".into());
-        if let Err(e) = std::process::Command::new(system)
-            .args([
-                "/name",
-                "Microsoft.WindowsFirewall",
-                "/page",
-                "pageConfigureApps",
-            ])
-            .spawn()
-        {
+        if let Err(e) = crate::launch::start(std::process::Command::new(system).args([
+            "/name",
+            "Microsoft.WindowsFirewall",
+            "/page",
+            "pageConfigureApps",
+        ])) {
             tracing::warn!("network check: Windows Firewall's allowed apps didn't open: {e}");
         }
     }
@@ -15954,5 +16378,119 @@ mod error_dialog_tests {
         assert_eq!(mode & SEM_FAILCRITICALERRORS, SEM_FAILCRITICALERRORS);
         // SAFETY: gives plain flags.
         assert_eq!(unsafe { GetErrorMode() }, 0, "MDM's own mode is put back");
+    }
+}
+
+/// What tells the watched folder's thread (torrentwatch.rs, #2738) that its folder changed
+/// (`FindFirstChangeNotificationW`), and the event the app wakes that thread with.
+#[allow(unsafe_code)]
+pub mod folder_events {
+    use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+    use std::path::{Component, Path, Prefix};
+    use std::sync::Arc;
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::{HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_NOTIFY_CHANGE_FILE_NAME, FILE_NOTIFY_CHANGE_LAST_WRITE, FindCloseChangeNotification,
+        FindFirstChangeNotificationW, GetDriveTypeW,
+    };
+    use windows_sys::Win32::System::Threading::{CreateEventW, SetEvent, WaitForMultipleObjects};
+
+    /// Ends the thread's wait, from any thread.
+    pub struct FolderWake(Arc<OwnedHandle>);
+
+    impl FolderWake {
+        pub fn wake(&self) {
+            // SAFETY: an event of ours, open as long as `self`.
+            unsafe { SetEvent(self.0.as_raw_handle()) };
+        }
+    }
+
+    pub struct FolderEvents {
+        woken: Arc<OwnedHandle>,
+        /// The folder's change notification, while it is there: made again by each
+        /// [`Self::arm`], so a folder deleted and made again is followed. As a number: the
+        /// thread that waits isn't always the one that made it.
+        folder: Option<isize>,
+    }
+
+    impl FolderEvents {
+        pub fn new() -> std::io::Result<(FolderEvents, FolderWake)> {
+            // SAFETY: an unnamed auto-reset event, not signalled.
+            let event = unsafe { CreateEventW(std::ptr::null(), 0, 0, std::ptr::null()) };
+            if event.is_null() {
+                return Err(std::io::Error::last_os_error());
+            }
+            // SAFETY: just made, owned by nothing else.
+            let woken = Arc::new(unsafe { OwnedHandle::from_raw_handle(event) });
+            let events = FolderEvents {
+                woken: woken.clone(),
+                folder: None,
+            };
+            Ok((events, FolderWake(woken)))
+        }
+
+        /// Watches `dir` from now on; whether Windows tells every change in it. Only on a fixed
+        /// drive: the notification keeps its folder open, which would keep a USB stick from
+        /// being removed, and a server need not tell what other computers change.
+        pub fn arm(&mut self, dir: &Path) -> bool {
+            use std::os::windows::ffi::OsStrExt;
+            const DRIVE_FIXED: u32 = 3;
+            self.disarm();
+            let Ok(path) = std::path::absolute(dir) else {
+                return false;
+            };
+            let Some(Component::Prefix(p)) = path.components().next() else {
+                return false;
+            };
+            let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = p.kind() else {
+                return false;
+            };
+            let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+            // SAFETY: a NUL-terminated root, `C:\`.
+            if unsafe { GetDriveTypeW(root.as_ptr()) } != DRIVE_FIXED {
+                return false;
+            }
+            let wide: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+            // SAFETY: a NUL-terminated path; the handle is closed in `disarm`.
+            let h = unsafe {
+                FindFirstChangeNotificationW(
+                    wide.as_ptr(),
+                    0,
+                    FILE_NOTIFY_CHANGE_FILE_NAME | FILE_NOTIFY_CHANGE_LAST_WRITE,
+                )
+            };
+            if h == INVALID_HANDLE_VALUE || h.is_null() {
+                return false;
+            }
+            self.folder = Some(h as isize);
+            true
+        }
+
+        /// Until the app wakes the thread, the folder changes (when `folder` is asked for), or
+        /// `limit` passes: whether the folder changed.
+        pub fn wait(&mut self, limit: Duration, folder: bool) -> bool {
+            let mut handles: Vec<HANDLE> = vec![self.woken.as_raw_handle()];
+            handles.extend(self.folder.filter(|_| folder).map(|h| h as HANDLE));
+            // Rounded up: a wait of less than a millisecond isn't a turn of the loop for nothing.
+            let ms = limit.as_micros().div_ceil(1000).min(86_400_000) as u32;
+            // SAFETY: our own open handles, as many as the count says.
+            let rc =
+                unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, ms) };
+            rc == WAIT_OBJECT_0 + 1
+        }
+
+        fn disarm(&mut self) {
+            if let Some(h) = self.folder.take() {
+                // SAFETY: made in `arm`, closed once.
+                unsafe { FindCloseChangeNotification(h as HANDLE) };
+            }
+        }
+    }
+
+    impl Drop for FolderEvents {
+        fn drop(&mut self) {
+            self.disarm();
+        }
     }
 }

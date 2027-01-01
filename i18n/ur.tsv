@@ -13620,6 +13620,10 @@ extension	This system can't do that.	یہ سسٹم یہ کام نہیں کر س�
 #, machine
 extension	This version can't list its downloads here yet.	یہ ورژن ابھی اپنے ڈاؤن لوڈز یہاں درج نہیں کر سکتا۔
 #. text in the browser extension
+#. command in the menu of the download button over a video, shown when the site has a picture of the video (its thumbnail, its cover): saves only that picture (as a .jpg file), no video and no sound, without opening the app's window; also the short name of that download shown on the button afterwards
+#, machine
+extension	Thumbnail only	صرف تھمب نیل
+#. text in the browser extension
 #. button on the download button over a video when it is off on this web site: turns it on again here; verb; very short
 #, machine
 extension	Turn on	آن کریں
@@ -14144,6 +14148,10 @@ menu	Classic	کلاسک
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	Clear all &filters	تمام فلٹرز صاف کریں(&f)
+#. menu command in the main window
+#. right-click menu: copy the selected downloads' addresses (links) to the clipboard
+#, machine
+menu	Copy address	پتہ کاپی کریں
 #. menu command in the main window
 #, machine
 menu	Copy magnet link	میگنیٹ لنک کاپی کریں

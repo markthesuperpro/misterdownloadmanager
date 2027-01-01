@@ -208,6 +208,66 @@ fn zip_smart_folder_and_marks() {
     no_staging(&dest);
 }
 
+/// A folder has no extension: when its name is taken, the number goes at its end, so a version in
+/// it stays what it was (`tool-1.2.0 (1)`, not `tool-1.2 (1).0`).
+#[test]
+fn a_taken_folder_name_with_a_dot_is_numbered_at_its_end() {
+    let t = tempfile::tempdir().unwrap();
+    let dest = t.path().join("out");
+    let names = |dir: &Path| {
+        let mut names: Vec<_> = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    // The folder named after the archive.
+    let a = t.path().join("node-v20.11.0.zip");
+    zip_of(&a, &[("a.txt", b"a"), ("b.txt", b"b")], None);
+    // One thing at the top: a folder, a macOS app (a folder that is an app by its `.app`), a file.
+    let b = t.path().join("tool.zip");
+    zip_of(&b, &[("tool-1.2.0/a.txt", b"a")], None);
+    let c = t.path().join("app.zip");
+    zip_of(&c, &[("Tool.app/Contents/Info.plist", b"p")], None);
+    let d = t.path().join("file.zip");
+    zip_of(&d, &[("notes.v2.txt", b"n")], None);
+    for archive in [&a, &b, &c, &d] {
+        for renamed in [0, 1] {
+            let r = run(archive, &dest, None, Subfolder::Smart).0.unwrap();
+            assert_eq!(r.renamed, renamed, "{}", archive.display());
+        }
+    }
+    let all = [
+        "Tool (1).app",
+        "Tool.app",
+        "node-v20.11.0",
+        "node-v20.11.0 (1)",
+        "notes.v2 (1).txt",
+        "notes.v2.txt",
+        "tool-1.2.0",
+        "tool-1.2.0 (1)",
+    ];
+    assert_eq!(names(&dest), all);
+
+    // The same for what HatchZip extracted in place.
+    let dest = t.path().join("moved");
+    std::fs::create_dir_all(dest.join("tool-1.2.0")).unwrap();
+    for (n, into) in [Subfolder::Always, Subfolder::Never]
+        .into_iter()
+        .enumerate()
+    {
+        let from = t.path().join(format!("from{n}"));
+        std::fs::create_dir_all(from.join("tool-1.2.0")).unwrap();
+        std::fs::write(from.join("tool-1.2.0").join("a.txt"), b"a").unwrap();
+        safe::move_out(&from, &dest, "tool-1.2.0", into, 64, &mut |_| {}).unwrap();
+    }
+    assert_eq!(
+        names(&dest),
+        ["tool-1.2.0", "tool-1.2.0 (1)", "tool-1.2.0 (2)"]
+    );
+}
+
 #[test]
 fn zip_aes_passwords() {
     let t = tempfile::tempdir().unwrap();
@@ -413,6 +473,29 @@ fn sevenz_plain_encrypted_and_split_through_7zip() {
         Err(Error::MissingVolume(2))
     ));
     no_staging(&dest);
+}
+
+/// #3448: an archive another program holds open for writing isn't called damaged: the system's
+/// reason is given. Windows only: elsewhere an open file can be read by anyone.
+#[cfg(windows)]
+#[test]
+fn a_7z_in_use_is_not_called_damaged() {
+    let Some(tool) = find_7zip() else {
+        return;
+    };
+    let t = tempfile::tempdir().unwrap();
+    let src = t.path().join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    std::fs::write(src.join("a.txt"), b"alpha").unwrap();
+    let used = t.path().join("used.7z");
+    seven_of(&tool, &src, &used, &[]);
+    let held = std::fs::File::options().write(true).open(&used).unwrap();
+    let r = run(&used, &t.path().join("o1"), None, Subfolder::Smart).0;
+    assert!(matches!(r, Err(Error::Io(_))), "{r:?}");
+    drop(held);
+    run(&used, &t.path().join("o2"), None, Subfolder::Smart)
+        .0
+        .unwrap();
 }
 
 /// Like [`run`], with `limits`, `cancel` and 7-Zip's program as given, into `dest` (nothing
@@ -661,6 +744,108 @@ fn tar_links_count_against_the_limits() {
     assert_eq!(r.skipped, [("heavy-link".to_owned(), "link or device")]);
 }
 
+/// A tar's entry is as big as the archive says it is, not only its header: a size in a pax record
+/// (Python's tarfile writes it for a file of 8 GiB or more, the header's own field left at 0).
+#[test]
+fn a_tar_size_in_a_pax_record_is_the_size() {
+    let t = tempfile::tempdir().unwrap();
+    let a = t.path().join("pax.tar");
+    // More than the margin a file may go over its size.
+    let data = vec![7u8; (2 << 20) + 5];
+    let mut b = tar::Builder::new(std::fs::File::create(&a).unwrap());
+    b.append_pax_extensions([("size", data.len().to_string().as_bytes())])
+        .unwrap();
+    let mut h = tar::Header::new_ustar();
+    h.set_path("big.bin").unwrap();
+    h.set_size(0);
+    h.set_cksum();
+    b.append(&h, &data[..]).unwrap();
+    b.into_inner().unwrap();
+    let dest = t.path().join("out");
+    let r = run(&a, &dest, None, Subfolder::Never).0.unwrap();
+    assert_eq!((r.files, r.bytes), (1, data.len() as u64));
+    assert_eq!(std::fs::read(dest.join("big.bin")).unwrap(), data);
+}
+
+/// A sparse file (`tar -S`: only its data, and where it goes) comes out whole, the holes counted
+/// against the limit like any other byte.
+#[test]
+fn a_sparse_file_in_a_tar_comes_out_whole() {
+    let t = tempfile::tempdir().unwrap();
+    let a = t.path().join("disk.tar");
+    let hole = 4u64 << 20;
+    let mut h = tar::Header::new_gnu();
+    h.set_path("disk.img").unwrap();
+    h.set_entry_type(tar::EntryType::GNUSparse);
+    h.set_size(3);
+    let octal = |field: &mut [u8; 12], n: u64| {
+        field.copy_from_slice(format!("{n:011o}\0").as_bytes());
+    };
+    let gnu = h.as_gnu_mut().unwrap();
+    octal(&mut gnu.sparse[0].offset, hole);
+    octal(&mut gnu.sparse[0].numbytes, 3);
+    octal(&mut gnu.realsize, hole + 3);
+    h.set_cksum();
+    let mut b = tar::Builder::new(std::fs::File::create(&a).unwrap());
+    b.append(&h, &b"end"[..]).unwrap();
+    let mut after = tar::Header::new_gnu();
+    after.set_size(1);
+    after.set_cksum();
+    b.append_data(&mut after, "one.txt", &b"1"[..]).unwrap();
+    b.into_inner().unwrap();
+    let limits = |total| Limits {
+        total,
+        entries: 100,
+        depth: 8,
+    };
+    let dest = t.path().join("o1");
+    let r = run_7z(&a, &dest, limits(hole), None, None);
+    assert!(matches!(r, Err(Error::TooBig { .. })), "{r:?}");
+    empty(&dest);
+    let dest = t.path().join("o2");
+    let r = run_7z(&a, &dest, limits(hole + 4), None, None).unwrap();
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    let disk = std::fs::read(r.folder.join("disk.img")).unwrap();
+    assert_eq!(disk.len() as u64, hole + 3);
+    assert!(disk.starts_with(&vec![0; hole as usize]) && disk.ends_with(b"end"));
+    assert_eq!(std::fs::read(r.folder.join("one.txt")).unwrap(), b"1");
+}
+
+/// Names that aren't UTF-8 (an older tar, in Latin-1) come out with the bytes that can't be read
+/// replaced, and don't stop the rest; two that read the same then are numbered.
+#[test]
+fn tar_names_that_are_not_utf8_come_out() {
+    let t = tempfile::tempdir().unwrap();
+    let a = t.path().join("old.tar");
+    let mut b = tar::Builder::new(std::fs::File::create(&a).unwrap());
+    for (name, kind, data) in [
+        (&b"caf\xe9/"[..], tar::EntryType::Directory, &b""[..]),
+        (b"caf\xe9/menu.txt", tar::EntryType::Regular, b"m"),
+        (b"\xe9.txt", tar::EntryType::Regular, b"e"),
+        (b"\xe8.txt", tar::EntryType::Regular, b"f"),
+        (b"readme.txt", tar::EntryType::Regular, b"r"),
+    ] {
+        let mut h = tar::Header::new_gnu();
+        h.as_old_mut().name[..name.len()].copy_from_slice(name);
+        h.set_entry_type(kind);
+        h.set_size(data.len() as u64);
+        h.set_cksum();
+        b.append(&h, data).unwrap();
+    }
+    b.into_inner().unwrap();
+    let dest = t.path().join("out");
+    let r = run(&a, &dest, None, Subfolder::Never).0.unwrap();
+    assert!(r.skipped.is_empty(), "{:?}", r.skipped);
+    for (name, data) in [
+        ("caf\u{FFFD}/menu.txt", b"m"),
+        ("\u{FFFD}.txt", b"e"),
+        ("\u{FFFD} (1).txt", b"f"),
+        ("readme.txt", b"r"),
+    ] {
+        assert_eq!(std::fs::read(dest.join(name)).unwrap(), data, "{name}");
+    }
+}
+
 #[test]
 fn no_7zip_says_so() {
     // A 7z (and a RAR) without 7-Zip: NoTool, which the app words as "7z and RAR archives need
@@ -724,6 +909,49 @@ fn tar_gz_and_links() {
             .permissions()
             .mode();
         assert_eq!(m & 0o777, 0o755);
+    }
+}
+
+/// The same tar.gz downloaded again gets its number before the last extension
+/// (`pack.tar (1).gz`): still a tar, extracted like the first.
+#[test]
+fn a_tar_gz_downloaded_again_is_still_a_tar() {
+    let t = tempfile::tempdir().unwrap();
+    let gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let mut b = tar::Builder::new(gz);
+    for name in ["one.txt", "two.txt"] {
+        let mut h = tar::Header::new_gnu();
+        h.set_size(1);
+        h.set_cksum();
+        b.append_data(&mut h, name, &b"1"[..]).unwrap();
+    }
+    let pack = b.into_inner().unwrap().finish().unwrap();
+    std::fs::write(t.path().join("pack.tar.gz"), &pack).unwrap();
+    // The name MDM itself gives the second download.
+    let again = mdm_engine::naming::unique_path(t.path(), "pack.tar.gz");
+    std::fs::write(&again, &pack).unwrap();
+    let dest = t.path().join("out");
+    let r = run(&again, &dest, None, Subfolder::Smart).0.unwrap();
+    assert_eq!((r.files, &r.folder), (2, &dest.join("pack (1)")));
+    assert_eq!(std::fs::read(r.folder.join("two.txt")).unwrap(), b"1");
+
+    // Only a number right after `.tar`: any other name is one compressed file, as before.
+    let gz = &[0x1F, 0x8B][..];
+    let xz = &[0xFD, b'7', b'z', b'X', b'Z', 0x00][..];
+    for (name, head, format, base) in [
+        ("x.tar (1).xz", xz, Format::TarXz, "x (1)"),
+        ("X-1.0.TAR (12).GZ", gz, Format::TarGz, "X-1.0 (12)"),
+        ("data.csv (1).gz", gz, Format::Gz, "data.csv (1)"),
+        ("data (1).csv.gz", gz, Format::Gz, "data (1).csv"),
+        ("x.tar (new).gz", gz, Format::Gz, "x.tar (new)"),
+        ("x.tar ().gz", gz, Format::Gz, "x.tar ()"),
+        ("tar (1).gz", gz, Format::Gz, "tar (1)"),
+        ("x.tar (1).zip", b"PK\x03\x04", Format::Zip, "x.tar (1)"),
+    ] {
+        let a = t.path().join(name);
+        std::fs::write(&a, head).unwrap();
+        assert_eq!(Format::detect(&a).unwrap(), Some(format), "{name}");
+        assert_eq!(base_name(&a), base, "{name}");
     }
 }
 

@@ -13621,6 +13621,10 @@ extension	This system can't do that.	இந்த சிஸ்டத்தால
 #, machine
 extension	This version can't list its downloads here yet.	இந்த பதிப்பு அதன் பதிவிறக்கங்களை இங்கே இன்னும் பட்டியலிட முடியாது.
 #. text in the browser extension
+#. command in the menu of the download button over a video, shown when the site has a picture of the video (its thumbnail, its cover): saves only that picture (as a .jpg file), no video and no sound, without opening the app's window; also the short name of that download shown on the button afterwards
+#, machine
+extension	Thumbnail only	சிறுபடம் மட்டும்
+#. text in the browser extension
 #. button on the download button over a video when it is off on this web site: turns it on again here; verb; very short
 #, machine
 extension	Turn on	இயக்கு
@@ -14145,6 +14149,10 @@ menu	Classic	கிளாசிக்
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	Clear all &filters	அனைத்து &வடிப்பான்களையும் அழிக்கவும்
+#. menu command in the main window
+#. right-click menu: copy the selected downloads' addresses (links) to the clipboard
+#, machine
+menu	Copy address	முகவரியை நகலெடுக்கவும்
 #. menu command in the main window
 #, machine
 menu	Copy magnet link	காந்த இணைப்பை நகலெடுக்கவும்

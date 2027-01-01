@@ -78,6 +78,8 @@ Draw with → Vulkan** is a choice, OpenGL stays the default.
 
 In a Wayland session, MDM chooses its windows' system as it starts, the same way however it was started (its menu entry, the browser's helper, the session's autostart). Its windows run through XWayland where X11 programs look right: X11 is what lets MDM hide its window in the notification area, and there a menu or drop-down list is a window of its own, free to open past MDM's window (on Wayland they are drawn in the window, at the click, though one taller than the window is cut at its edge). That is GNOME and KDE Plasma, which tell X11 programs the screen's scale, and any desktop whose screens aren't scaled. On a scaled screen where nothing tells X11 programs the scale (Hyprland, labwc, sway and other wlroots compositors), the compositor would scale MDM's windows up, blurry, so MDM uses Wayland's own windows there. **View → Window system** picks **X11 (XWayland)** or **Wayland** instead, from the next start, for every way MDM starts (**Automatic** goes back to MDM's choice); `MDM_WAYLAND=1` or `MDM_WAYLAND=0` decides for one start. If the system lacks a library X11 windows need (such as libxkbcommon-x11, which the .deb and .rpm bring but the AppImage and the tar.gz can't), MDM opens on Wayland instead; with no window system it can use, it names what's missing and the command that installs it.
 
+On native Wayland, if a menu is taller than the window, scroll it with the wheel or press **End** to reach the last command.
+
 The windows are the ones described in this help, with the desktop's fonts, file icons and title
 bars:
 
@@ -162,7 +164,7 @@ Browser integration is set up by MDM itself at each start (the browsers installe
 
 If MDM is already running, the setup asks it to save and close first. To update, use **Help → Check for updates → Update now**, or run the setup of the new version (or update with [WinGet](#with-winget)); your list and settings stay.
 
-Browser integration needs one more step in each browser: adding the extension. In Firefox, click **Add to Firefox** on [its page on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/mister-download-manager/); in Chrome, Edge, Brave, Opera and Vivaldi, **Add to Chrome** on [its page in the Chrome Web Store](https://chromewebstore.google.com/detail/mister-download-manager/ejoleppdfgjdndddcjoehopknmlglojp). [Browser integration](browser-integration.md) shows how.
+Browser integration needs one more step in each browser: adding the extension. In Firefox, click **Add to Firefox** on [its page on addons.mozilla.org](https://addons.mozilla.org/firefox/addon/mister-download-manager/); in Edge, click **Get** on [its page in Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/mister-download-manager/hboeebimpjfagammfmiepdadlgmoddag); in Chrome, Brave, Opera and Vivaldi, **Add to Chrome** on [its page in the Chrome Web Store](https://chromewebstore.google.com/detail/mister-download-manager/ejoleppdfgjdndddcjoehopknmlglojp). [Browser integration](browser-integration.md) shows how.
 
 ### Uninstall
 
@@ -188,7 +190,8 @@ needed are left out.
    - **Installed with the setup:** MDM starts in the language you chose in the setup, and this
      step is left out.
    - **Otherwise:** the list of languages, each with its flag and its own name. Click yours: the
-     window switches to it at once, right to left for Arabic, Hebrew, Persian and Urdu.
+     window switches to it at once, right to left for Arabic, Hebrew, Persian and Urdu (or as you choose in **View → Layout
+     direction**).
 
    You can change it at any time in **View → Language**. More in [Languages](languages.md).
 
@@ -225,11 +228,33 @@ From top to bottom:
   - **Tasks** — add downloads, torrents, magnet links, batch downloads and videos from a page; **Torrent settings**; **Link grabber**; **RSS feeds**; show the drop target; import and export the list; exit.
   - **File** — the selected download: **Stop Download**, **Remove**, **Download Now**, **Redownload**.
   - **Downloads** — **Pause All**, **Stop All**, **Delete All Completed**, **Delete Missing**, **Find**, the **Scheduler**, queues, the **Speed Limiter** and **Options**.
-  - **View** — show or hide the categories, **Mini mode** ([a small window of the running downloads](#mini-mode)), sort the list (**Arrange files**), **Dark Mode support**, **Always dark**, **Theme**, **Interface size** (every window larger, 100 % to 200 %; **Ctrl +**, **Ctrl −** and **Ctrl 0** too), **Font** (the interface's own font file and text size, apart from **Interface size**), **Text** (Windows: smooth or classic letters), **Draw with** (OpenGL, or Direct3D on Windows, Vulkan on Linux, Metal on macOS; **Software** on Windows and Linux, for a graphics driver that draws MDM wrongly) and **Language**.
+  - **View** — show or hide the categories, **Mini mode** ([a small window of the running downloads](#mini-mode)), sort the list (**Arrange files**), **Toolbar** ([its buttons and their look](#toolbar)), **Dark Mode support**, **Always dark**, **Theme**, **Interface size** (every window larger, 100 % to 200 %; **Ctrl +**, **Ctrl −** and **Ctrl 0** too), **Font** (the interface's own font file and text size, apart from **Interface size**), **Text** (Windows: smooth or classic letters), **Draw with** (OpenGL, or Direct3D on Windows, Vulkan on Linux, Metal on macOS; **Software** on Windows and Linux, for a graphics driver that draws MDM wrongly) and **Language**.
   - **Help** — help pages and tutorials (on the website, in your language when it has it), **Keyboard shortcuts**, **Report a problem**, **Check for updates**, **About**, **Tell a friend** and **Support MDM** (its creator's GitHub Sponsors page: optional, nothing in MDM changes).
-- **Toolbar.** **Add URL**, **Add Torrent**, **Resume**, **Stop**, **Stop All**, **Delete**, **Delete Completed**, **Delete Missing**, **Options**, **Scheduler**, **Start Queue**, **Stop Queue**. The small arrow next to **Add Torrent**, **Start Queue** and **Stop Queue** opens more choices.
+- **Toolbar.** **Add URL**, **Add Torrent**, **Resume**, **Stop**, **Stop All**, **Delete**, **Delete Completed**, **Delete Missing**, **Options**, **Scheduler**, **Start Queue**, **Stop Queue**. The small arrow next to **Add Torrent**, **Start Queue** and **Stop Queue** opens more choices. [Choose which ones show, and how](#toolbar).
 - **Categories** (left). Choose what the list shows: **All Downloads**, **Unfinished**, **Finished** and **Queues**, each with its categories. Drag the gap between the pane and the list to make it wider.
 - **Download list** (right). One row per download. See [The download list](download-list.md).
+
+## Choose the toolbar's buttons {#toolbar}
+
+**View → Toolbar** (or a right-click on the toolbar) changes how it looks, at once:
+
+- **Show toolbar**: untick it, and the categories and the list take its place.
+- **Large icons** or **Small icons**.
+- **Text under the icons**, **Text beside the icons** or **No text**. Without text, a button says its name when you point at it.
+
+**View → Toolbar → Customize...** chooses the buttons:
+
+1. **Available buttons**, on the left, are the ones that don't show. Double-click one, or choose it and click **Add**.
+2. **Buttons on the toolbar**, on the right, are the ones that do, in their order. Drag one to its place, or use **Move up** and **Move down**. **Remove** takes one off.
+3. Click **OK**. **Cancel** leaves the toolbar as it was.
+
+**Reset** in that window brings back the standard buttons, large, with their text under them. Click **OK** to keep them. You can take every button off: **View → Toolbar → Show toolbar** then brings the standard ones back.
+
+The **Preview** button stands at the toolbar's far end while it is the last one. Put another after it, and it stands among the others.
+
+In a window too narrow for every button, a **»** at the end opens a menu of those that don't fit. When a new version of MDM adds a button, it shows up in its usual place, and yours keep their order.
+
+From the keyboard, in the window's lists: **Space** moves a button to the other list, **Alt+Up** and **Alt+Down** move it up and down, and **Delete** takes it off the toolbar.
 
 ## Dark mode
 
@@ -324,6 +349,8 @@ To bring the window back, double-click the download in the list, choose its name
 
 To quit, choose **Tasks → Exit**, press **Cmd+Q** on macOS, or choose **Exit** in the tray menu.
 
+To have no icon at all, untick **View → Tray icon**: MDM runs on without it, and starting MDM again brings back a window you closed ([more](options-general.md#tray-icon)).
+
 ## Mini mode
 
 Mini mode is a small window of the running downloads that stays open while the main window is hidden in the notification area. Open it with **View → Mini mode** or **Mini mode** in the tray icon's menu (the menu bar icon's on macOS). It doesn't replace the main window: both can be open, and mini mode stays when you hide the main window.
@@ -345,7 +372,6 @@ On Linux in a native Wayland session the compositor decides where windows go, so
 - **Mister Download Manager Home Page** opens the website.
 - **Report a problem** opens a new issue on GitHub with your version, system and how MDM was installed filled in.
 - **Check for updates...** checks now; **Check for updates at every start** is in that window ([Updates](troubleshooting.md#updates)).
-- **Statistics...** shows what MDM has downloaded for you ([Statistics](download-list.md#statistics)).
 - **About Mister Download Manager** shows the version you have.
 - **Tell a friend** gives you a few lines about MDM to send to someone; **Support MDM** opens its maker's GitHub Sponsors page.
 

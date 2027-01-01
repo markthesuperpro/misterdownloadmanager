@@ -61,8 +61,10 @@ REPO = "https://github.com/anefzaoui/misterdownloadmanager"
 # <!--@amo--> for its Add to Firefox button.
 AMO = "https://addons.mozilla.org/firefox/addon/mister-download-manager/"
 # The extension's listing in the Chrome Web Store (crates/ipc/src/extension.rs STORE_ID), for
-# Chrome, Edge, Brave, Opera and Vivaldi: {{CWS}} in pages; <!--@stores--> is both buttons.
+# Chrome, Brave, Opera and Vivaldi: {{CWS}} in pages; <!--@stores--> is both buttons.
 CWS = "https://chromewebstore.google.com/detail/mister-download-manager/ejoleppdfgjdndddcjoehopknmlglojp"
+# Its listing in Microsoft Edge Add-ons (crates/ipc/src/extension.rs EDGE_STORE_ID), for Edge.
+EDGE_ADDONS = "https://microsoftedge.microsoft.com/addons/detail/mister-download-manager/hboeebimpjfagammfmiepdadlgmoddag"
 # The creator's GitHub Sponsors page: the header, the footer and the home page's Support MDM
 # (the app's Help menu and About, the extension's popup and .github/FUNDING.yml point there too).
 SPONSORS = "https://github.com/sponsors/anefzaoui"
@@ -850,11 +852,10 @@ def star_band() -> str:
     </section>"""
 
 
-# Google Play: the app's listing, once it is public. Until then "", and every Google Play badge on
-# the site (home, Android page, download page, the download menu) leads to the Android page's
-# "stay tuned" section with "Coming soon" beside it. The day the listing is public, this one line
-# sends them all to it and the "Coming soon" tags go.
-PLAY_LISTING = ""
+# Google Play: the app's listing, public since 2026-12-25. While it was "", every Google Play badge on
+# the site (home, Android page, download page, the download menu) led to the Android page's
+# section with "Coming soon" beside it.
+PLAY_LISTING = "https://play.google.com/store/apps/details?id=com.misterdownloadmanager.android"
 PLAY_HREF = PLAY_LISTING or "/android.html#get-it"
 
 # Google's own badge per site language (website/assets/play/, SOURCES.txt), unchanged. Google
@@ -2141,7 +2142,8 @@ def figures() -> list[tuple[str, str, str, str]]:
 OFFICIAL = [
     ("GitHub Releases", f"{REPO}/releases", "Every file of every version, with SHA256SUMS.txt and its signature"),
     ("misterdownloadmanager.com", "/download.html", "This website: its download links lead to GitHub Releases"),
-    ("Chrome Web Store", CWS, "The browser extension, for Chrome, Edge, Brave, Opera and Vivaldi"),
+    ("Chrome Web Store", CWS, "The browser extension, for Chrome, Brave, Opera and Vivaldi"),
+    ("Microsoft Edge Add-ons", EDGE_ADDONS, "The browser extension for Edge"),
     ("Firefox Add-ons", AMO, "The browser extension for Firefox"),
     ("WinGet", "/download.html#winget", "Windows' package manager installs the setup from GitHub Releases"),
     ("SourceForge mirror", SOURCEFORGE, "An automatic, exact copy of the GitHub releases; SourceForge shows ads around its downloads"),

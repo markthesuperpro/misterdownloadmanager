@@ -13620,6 +13620,10 @@ extension	This system can't do that.	Kāore tēnei pūnaha e taea te mahi i tēr
 #, machine
 extension	This version can't list its downloads here yet.	Kāore anō kia taea e tēnei putanga te whakarārangi i āna tikiake i konei.
 #. text in the browser extension
+#. command in the menu of the download button over a video, shown when the site has a picture of the video (its thumbnail, its cover): saves only that picture (as a .jpg file), no video and no sound, without opening the app's window; also the short name of that download shown on the button afterwards
+#, machine
+extension	Thumbnail only	Te karakōnui anake
+#. text in the browser extension
 #. button on the download button over a video when it is off on this web site: turns it on again here; verb; very short
 #, machine
 extension	Turn on	Whakakā
@@ -14144,6 +14148,10 @@ menu	Classic	Tawhito
 #. & marks the keyboard shortcut letter: keep one & before a letter of the translation
 #, machine
 menu	Clear all &filters	Whakawātea ngā &tātari katoa
+#. menu command in the main window
+#. right-click menu: copy the selected downloads' addresses (links) to the clipboard
+#, machine
+menu	Copy address	Tārua wāhitau
 #. menu command in the main window
 #, machine
 menu	Copy magnet link	Tārua hononga autō

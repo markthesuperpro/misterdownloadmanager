@@ -200,7 +200,8 @@ pub struct Command {
     /// From that button's "Turn on" (after "Never on <site>"): show it on this site again.
     pub panel_show_site: Option<String>,
     /// With `video_page`, from that button over a video that plays a plain file (no stream, no
-    /// page to read): `video_page` is that file, downloaded as any file at once, with no window.
+    /// page to read): `video_page` is that file, downloaded as any file, without the Download
+    /// video window: through Download File Info when Options shows it (#3383), at once otherwise.
     pub video_direct: bool,
     /// That button's "Show", once a download was added: the main window comes up with the newest
     /// download of this address (the video's page as it was looked up, or its file) selected.
@@ -424,7 +425,16 @@ pub struct VideoPick {
     /// ([`api::VideoLookupAnswer::subs_only`]), with `choice` [`SUBS_ONLY_CHOICE`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub subs_only: bool,
+    /// The menu's "Thumbnail only" (#3524): the video's picture alone, saved as the Download video
+    /// window's choice saves it, instead of a quality. Sent only when the look-up's answer offered
+    /// it ([`api::VideoLookupAnswer::thumb_only`]), with `choice` [`THUMB_ONLY_CHOICE`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub thumb_only: bool,
 }
+
+/// [`VideoPick::choice`] with [`VideoPick::thumb_only`] (#3524): beyond every list, as
+/// [`SUBS_ONLY_CHOICE`], for an app that doesn't know the field.
+pub const THUMB_ONLY_CHOICE: usize = SUBS_ONLY_CHOICE + 1;
 
 /// [`VideoPick::choice`] with [`VideoPick::subs_only`] (#2731): a place no menu has (0.6.0's
 /// app takes at most 96 and refuses any other, answering `use-window`), so an app that doesn't
@@ -613,6 +623,29 @@ pub fn set_data_dir(dir: PathBuf) {
 /// the data folder (their programs, ffmpeg's place, the files MDM writes for them).
 fn full(dir: PathBuf) -> PathBuf {
     std::path::absolute(&dir).unwrap_or(dir)
+}
+
+/// On Linux, Mullvad Browser gives what it starts a HOME of its own, where MDM's data folder isn't,
+/// and the user's in `BB_ORIGINAL_HOME` (#3398). First thing in `main`, this program starts over
+/// with that one (`set_var` would be unsafe); it goes on as it is if it can't. The browser's fonts
+/// and settings go too: with them MDM had boxes for letters and no dark theme. Tor Browser, which
+/// also sets `TOR_CONTROL_PASSWD` (empty), is left alone: MDM would fetch its files outside Tor.
+#[cfg(target_os = "linux")]
+pub fn restore_env() {
+    use std::os::unix::process::CommandExt;
+    if let Some(home) = std::env::var_os("BB_ORIGINAL_HOME")
+        && std::env::var_os("TOR_CONTROL_PASSWD").is_none()
+        && let Ok(program) = std::env::current_exe()
+    {
+        let _ = std::process::Command::new(program)
+            .args(std::env::args_os().skip(1))
+            .env("HOME", home)
+            .env_remove("BB_ORIGINAL_HOME")
+            .env_remove("FONTCONFIG_PATH")
+            .env_remove("FONTCONFIG_FILE")
+            .env_remove("GSETTINGS_BACKEND")
+            .exec();
+    }
 }
 
 /// The app's data folder, `%APPDATA%\misterdownloadmanager` (list, settings, channel, crash
