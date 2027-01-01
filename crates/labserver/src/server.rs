@@ -36,6 +36,8 @@
 //!   repair page
 //! - Rapidgator's on its own (`rapidgator`): a premium account's file pages, file hosts whose
 //!   links answer 404 once they expire
+//! - itch.io's on its own (`itch`): games' pages, their button, storage addresses that answer 403
+//!   once they expire
 //! - WeTransfer's on its own (`wetransfer`): short links, transfer pages, its API, a file host
 //!   whose signed addresses answer 403 once they expire
 //! - `GET /_log` — the request log as JSON; `DELETE /_log` clears it
@@ -67,7 +69,7 @@ use tokio::task::JoinHandle;
 
 use crate::content;
 use crate::faults::{CLEARANCE, Faults, challenge_page, every, has_cookie, parse_flag};
-use crate::{debrid, drive, lulustream, mediafire, pages, rapidgator, streams, wetransfer};
+use crate::{debrid, drive, itch, lulustream, mediafire, pages, rapidgator, streams, wetransfer};
 
 const CHUNK: u64 = 64 * 1024;
 
@@ -465,6 +467,7 @@ impl LabServer {
             .route("/feed", get(pages::feed))
             .route("/feed/post/{n}", get(pages::feed_post))
             .route("/ytmini", get(pages::ytmini))
+            .route("/pictured", get(pages::pictured))
             .route("/leadon", get(pages::leadon))
             .route("/declared", get(pages::declared))
             .route("/formpage", get(pages::formpage))
@@ -638,6 +641,35 @@ impl LabServer {
                 "/tb/v1/api/torrents/controltorrent",
                 post(crate::debrid_torrents::tb_control),
             )
+            // A fake Debrid-Link: links and torrents (`debrid_torrents`).
+            .route(
+                "/dl/api/v2/account/infos",
+                get(crate::debrid_torrents::dl_user),
+            )
+            .route(
+                "/dl/api/v2/downloader/hosts",
+                get(crate::debrid_torrents::dl_hosts),
+            )
+            .route(
+                "/dl/api/v2/downloader/add",
+                post(crate::debrid_torrents::dl_add),
+            )
+            .route(
+                "/dl/api/v2/downloader/list",
+                get(crate::debrid_torrents::dl_list),
+            )
+            .route(
+                "/dl/api/v2/seedbox/add",
+                post(crate::debrid_torrents::dl_seedbox_add),
+            )
+            .route(
+                "/dl/api/v2/seedbox/list",
+                get(crate::debrid_torrents::dl_seedbox_list),
+            )
+            .route(
+                "/dl/api/v2/seedbox/{ids}/remove",
+                axum::routing::delete(crate::debrid_torrents::dl_seedbox_remove),
+            )
             .route("/_debrid/torrents", get(crate::debrid_torrents::held))
             .route(
                 "/_debrid/rd-selected/{id}",
@@ -777,8 +809,8 @@ impl Drop for LabServer {
 /// Every address the routes don't have, by its Host header: MediaFire's host names go to the fake
 /// MediaFire (`mediafire`), Rapidgator's to the fake Rapidgator (`rapidgator`), the rest to the
 /// fake Google Drive (`drive`, which answers 404 for any host but Google's). LuluStream's go to
-/// the fake LuluStream (`lulustream`), with the request's body (its form's POST), and
-/// WeTransfer's to the fake WeTransfer (`wetransfer`), with its API's JSON.
+/// the fake LuluStream (`lulustream`), with the request's body (its form's POST), itch.io's to the
+/// fake itch.io (`itch`), with its button's, and WeTransfer's to the fake WeTransfer (`wetransfer`), with its API's JSON.
 async fn by_host(
     State(shared): State<Arc<Shared>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
@@ -798,6 +830,10 @@ async fn by_host(
     if rapidgator::HOSTS.contains(&name) {
         let (name, port) = (name.to_owned(), port.to_owned());
         return rapidgator::handle(shared, peer, method, uri, headers, &name, &port).await;
+    }
+    if itch::HOSTS.contains(&name) {
+        let (name, port) = (name.to_owned(), port.to_owned());
+        return itch::handle(shared, peer, method, uri, headers, &body, &name, &port).await;
     }
     if lulustream::HOSTS.contains(&name) {
         let (name, port) = (name.to_owned(), port.to_owned());
@@ -960,6 +996,8 @@ GET /jump?to=URL&set=SET-COOKIE   (set repeatable, %-encoded) 302 to URL with ea
 /pm/api/{account/info,services/list,transfer/directdl}      a fake Premiumize: the same tokens and links
 /tb/v1/api/{user/me,user/auth/device/{start,token},webdl/hosters,webdl/createwebdownload,torrents/createtorrent,*/mylist,*/requestdl,*/control*}
                                               a fake TorBox: the same tokens and links (ready after 2 polls), and torrents
+/dl/api/v2/{account/infos,downloader/{hosts,add,list},seedbox/{add,list,IDS/remove}}
+                                              a fake Debrid-Link: the same tokens and links (plus quota: limits used up; delayed=N: processing), and torrents
 POST /md/api.php?action={connectUser,getUserHistory,getHostersList,getLink}   a fake Mega-Debrid: the same keys and links, the form's token; users labuser (premium) and freeuser, password labpass
 GET /hop?to=URL&how=meta|header[&wait=S][&cookie=N=V]   a page that sends the browser on to URL (meta refresh or Refresh header; not logged)
 GET /logged/redirect, /logged/hop   the same as /redirect and /hop, logged
@@ -1049,7 +1087,10 @@ GET /declared?film=PATH&hidden=PATH&name=TEXT&title=TEXT&how=jsonld|og|twitter|n
     /gen/1M/welcome.mp4?seed=2&inline=1) in a <video> inside <div hidden>; film (default
     /gen/2M/film.mp4?seed=3&inline=1) named name (default "The Film") in its JSON-LD VideoObject
     (contentUrl), og:video (og:title), twitter:player (twitter:title), or nowhere (none)
-GET /assets/page.css  /assets/stream.js  /assets/feed.js
+GET /pictured?pic=no   a video's page (#3524): its video and its picture named by og:video and
+    og:image (/assets/picture.webp, 1280x720), its player on a MediaSource (blob:), so it is
+    looked up by its page; pic=no: no picture named
+GET /assets/page.css  /assets/stream.js  /assets/feed.js  /assets/picture.webp
 
 STREAMS  3 segments of 4 s per track. HLS: real MPEG-TS, a grey H.264 picture (25 fps) on the
     video tracks, AAC silence on the audio track (ffmpeg remuxes and merges them); DASH: fake bytes
@@ -1133,6 +1174,15 @@ LULUSTREAM  a fake one for the engine's tests, on LuluStream's host names (resol
                             /d/CODE_h on lulustream.com; /d/CODE_MODE: a form (op, id, mode, hash)
                             which, posted back, answers with the file's link lasting TTL s
   s1.lulu-files.test        /v/01/CODE_MODE/NAME?t=<expiry unix ms>: the file until then, 403 after
+
+ITCH.IO  a fake one for the engine's tests, on itch.io's host names (resolve lab-maker.itch.io and
+    itchio-mirror.lab.r2.cloudflarestorage.com to this server); hand-made pages (src/itch.rs)
+  games: free<USES>, bought<USES>; a file's number is its size in bytes
+  lab-maker.itch.io         /GAME, /GAME/download/ANY: a page with a token and its cookie (and, on
+                            a bought game's download page, the key); POST /GAME/file/SIZE with them:
+                            {"url": the file's address, good for USES requests} or
+                            {"errors": [...]}
+  itchio-mirror.lab...      /upload2/game/7/SIZE?...: the file so many times, 403 after
 
 WETRANSFER  a fake one for the engine's tests, on WeTransfer's host names (resolve wetransfer.com,
     we.tl and download.wetransfer.com to this server); hand-made answers (src/wetransfer.rs)
@@ -1302,7 +1352,7 @@ async fn hop(RawQuery(q): RawQuery) -> Response {
     let content = format!("{wait}; url={to}");
     let mut resp = match m.get("how").map(String::as_str) {
         Some("header") => (
-            [(header::REFRESH, content)],
+            [(header::REFRESH, content.into_bytes())],
             Html("<p>Your download starts in a moment.</p>".to_owned()),
         )
             .into_response(),
@@ -1313,7 +1363,9 @@ async fn hop(RawQuery(q): RawQuery) -> Response {
         ))
         .into_response(),
     };
-    if let Some(cookie) = m.get("cookie").and_then(|c| c.parse().ok()) {
+    // Its bytes: a cookie can have letters beyond ASCII.
+    if let Some(cookie) = (m.get("cookie")).and_then(|c| HeaderValue::from_bytes(c.as_bytes()).ok())
+    {
         resp.headers_mut().insert(header::SET_COOKIE, cookie);
     }
     resp
@@ -2377,7 +2429,8 @@ pub(crate) async fn serve(
         );
     }
     if let Some(cd) = content_disposition(&q, name) {
-        builder = builder.header(header::CONTENT_DISPOSITION, cd);
+        // Its bytes: a raw name can have letters beyond ASCII.
+        builder = builder.header(header::CONTENT_DISPOSITION, cd.into_bytes());
     }
 
     if method == Method::HEAD {
@@ -2542,7 +2595,7 @@ fn web_page(f: &Faults, name: Option<&str>, size: u64) -> Response {
         let name = name.unwrap_or("file.zip").replace(['"', '\\'], "_");
         builder = builder.header(
             header::CONTENT_DISPOSITION,
-            format!("attachment; filename=\"{name}\""),
+            format!("attachment; filename=\"{name}\"").into_bytes(),
         );
     }
     if let Some((_, body)) = other {

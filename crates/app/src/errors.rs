@@ -15,6 +15,16 @@ pub fn describe(e: &Error) -> String {
             t("the server answered {status}"),
             &[("status", &ltr(&s.to_string()))],
         ),
+        Error::RuleKeptBack(s) => fmt(
+            // i18n: why a download failed: the site refused it ({status}: 401 or 403) because MDM left out the Cookie and Authorization headers the user set for the site (Options → Connection → Site rules): a secure (https) page or link led to an address that is only http. {box}: the check box's own text, as in the Site rule window
+            t(
+                "the server answered {status}: a secure page or link led to this unprotected (http) address, so MDM didn't send it the site rule's Cookie and Authorization. To send them, tick \"{box}\" in Options → Connection → Site rules",
+            ),
+            &[
+                ("status", &ltr(&s.to_string())),
+                ("box", t(crate::requestedit::HTTP_TOO)),
+            ],
+        ),
         // i18n: why a download failed: the site's bot check (Cloudflare) lets browsers through, not programs. {key}: the key held while clicking the link (Alt by default), which leaves the download to the browser
         Error::BotCheck => fmt(
             t("this site lets only browsers through; {key}+click the link"),
@@ -73,7 +83,10 @@ pub fn describe(e: &Error) -> String {
             "the site sent a web page instead of the file (a waiting page, a captcha or a sign-in): open the link in your browser, finish there, and the download comes back to MDM",
         )
         .to_owned(),
-        Error::NotTheFile { size, sent } => fmt(
+        Error::NotTheFile {
+            size: Some(size),
+            sent,
+        } => fmt(
             // i18n: why a download failed (#1460): the browser's own download of the link was a file of {size} (such as 117.65 MB), but when MDM asked the server for it, it sent only {sent} (such as 4.65 KB): an error or a notice, not the file. Some links work only once, or only in the browser. {key}: the key held while clicking the link (Alt by default), which leaves the download to the browser
             t(
                 "the server sent only {sent} where the browser's file is {size} (a link that works once, or only in the browser): {key}+click the link to let the browser download it",
@@ -81,6 +94,19 @@ pub fn describe(e: &Error) -> String {
             &[
                 ("sent", &crate::model::size(*sent)),
                 ("size", &crate::model::size(*size)),
+                (
+                    "key",
+                    crate::settings::bypass_key_label(&crate::settings::bypass_key()),
+                ),
+            ],
+        ),
+        Error::NotTheFile { size: None, sent } => fmt(
+            // i18n: why a download failed (#3829): the server sent only {sent} (such as 16 Bytes) of a short text refusal instead of the file (e.g. a link that works once, or only in the browser). {key}: the key held while clicking the link (Alt by default), which leaves the download to the browser
+            t(
+                "the server sent only {sent} instead of the file (a link that works once, or only in the browser): {key}+click the link to let the browser download it",
+            ),
+            &[
+                ("sent", &crate::model::size(*sent)),
                 (
                     "key",
                     crate::settings::bypass_key_label(&crate::settings::bypass_key()),
@@ -314,6 +340,10 @@ pub fn service(service: &str, fault: &mdm_engine::ServiceFault) -> String {
                 ),
                 &[("service", service), ("file", &crate::i18n::isolate(path))],
             );
+        }
+        F::EveryFileExcluded => {
+            // i18n: a torrent through a debrid service: every file of it has a name listed in Add torrent → Excluded names, so nothing was downloaded
+            t("Nothing was downloaded: every file of this torrent is an excluded name")
         }
         F::Other(message) => {
             return fmt(
@@ -846,10 +876,16 @@ mod tests {
         assert!(describe(&quota).contains("Too many users"));
         // #1460: both sizes, the server's answer's and the browser's file's.
         let short = describe(&Error::NotTheFile {
-            size: 123_365_000,
+            size: Some(123_365_000),
             sent: 4_762,
         });
         assert!(short.contains("117.65 MB") && short.contains("4.65 KB"));
+        // #3829: unknown browser size still names what the server sent without inventing a size.
+        let unknown_size = describe(&Error::NotTheFile {
+            size: None,
+            sent: 16,
+        });
+        assert!(unknown_size.contains("16 Bytes"));
         assert_eq!(
             os_text("Access is denied. (os error 5)"),
             "Access is denied"

@@ -41,7 +41,7 @@ Your download list, settings, logins you save in **Sites Logins**, the history o
 From version 0.5.0, only if you choose them:
 
 - **The DNS you choose.** With a DNS other than the system's in **Options → Connection → DNS** (Cloudflare, Google, Quad9, AdGuard, NextDNS or your own), MDM asks it, over HTTPS, TLS or TCP, for the addresses of the servers it downloads from. That service sees those names and your IP address, under its own privacy terms.
-- **Your debrid accounts.** A link or torrent you send through a Real-Debrid, AllDebrid, Premiumize or Mega-Debrid account in **Options → Accounts** goes to that service, which then serves the file. Its sign-in stays on your computer, with the passwords above.
+- **Your debrid accounts.** A link or torrent you send through a Real-Debrid, AllDebrid, Premiumize, TorBox, Debrid-Link or Mega-Debrid account in **Options → Accounts** goes to that service, which then serves the file. Its sign-in stays on your computer, with the passwords above.
 - **Codeberg, for gallery-dl.** If you download an image gallery, MDM installs gallery-dl from its official releases on Codeberg and checks its author's signature; gallery-dl then talks to the site you asked for.
 - **Link sites, for Click'n'Load.** Off until you turn it on in **Options → Archives and Link grabber**: then MDM listens on port 9666 of this computer only. The first time a site sends links MDM asks whether to allow it; what an allowed site sends opens in Link grabber, where nothing is looked up or downloaded until you add it. Links to this computer or your own network are left out. On Android, from the version after 0.6.1, the same choice is in **Settings → Link grabber**; it works in MDM's own browser only and opens no port.
 - **A torrent IP blocklist**, if you give one: MDM fetches it from the address you entered, again every 7 days.
@@ -49,7 +49,7 @@ From version 0.5.0, only if you choose them:
 - **Your own trackers in Torrent settings**, if you list any: every new public torrent contacts those trackers too, and they see which public torrents you add.
 - **Your own devices, for the remote control.** Off until you turn it on in **Options → Remote**: then MDM answers, over HTTPS on your local network, only the phones and computers you paired with its code.
 
-The server's country that **Download File Info** and the progress window show comes from a table inside MDM: no address is sent anywhere to look it up.
+The server's country that **Download File Info** and the progress window show, and the country of each of a torrent's peers, come from a table inside MDM: no address is sent anywhere to look it up.
 
 MDM has **no analytics, no automatic crash reporting, no telemetry and no advertising** (a crash report goes only where you send it yourself). It never sends us your download list, the addresses you download, or anything else.
 

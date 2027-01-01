@@ -23,6 +23,10 @@ use crate::torrentsleft::{Record, Turn};
 pub struct TorrentSpec {
     /// The info hash, 40 hex digits; the .torrent itself is in [`torrent_file`].
     pub hash: String,
+    /// Added from a magnet link, not a .torrent file (its row's address is a magnet link either
+    /// way). False on rows added before this was kept.
+    #[serde(default)]
+    pub from_magnet: bool,
     /// The chosen files (indexes into the torrent's list); None: all of them.
     pub files: Option<Vec<usize>>,
     /// Where its files go (a multi-file torrent's own folder included).
@@ -553,10 +557,11 @@ pub fn preview_file(spec: &TorrentSpec) -> Option<PathBuf> {
             .map(|f| (!f.padding).then_some((f.path, f.size)))
             .collect()
     });
+    let on = chosen_flags(spec.files.as_deref(), files.len());
     files
         .iter()
         .enumerate()
-        .filter(|(i, _)| spec.files.as_ref().is_none_or(|chosen| chosen.contains(i)))
+        .filter(|(i, _)| on[*i])
         .filter_map(|(_, f)| f.as_ref())
         // Only a plain path inside the torrent's folder.
         .filter(|(p, _)| {
@@ -908,6 +913,8 @@ pub struct Host {
     /// one.
     writing: Arc<Mutex<()>>,
     initializing: Arc<Mutex<HashMap<String, OwnershipReady>>>,
+    /// Each torrent's turn, by info hash (`turn`).
+    turns: Arc<Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>>,
 }
 
 type OwnershipReady = tokio::sync::watch::Receiver<Option<Result<(), String>>>;
@@ -958,6 +965,9 @@ struct Unrecorded {
     record: Option<Record>,
     /// Written down without a look at its files ([`Host::write_deletes_down`]).
     bare: bool,
+    /// The disk refused to write it down (a full one): tried again as its files go
+    /// ([`Host::write_refused`]).
+    refused: bool,
 }
 
 /// The deletes not written down yet, by info hash.
@@ -1053,9 +1063,21 @@ impl Host {
             recording: Default::default(),
             writing: Default::default(),
             initializing: Arc::new(Mutex::new(HashMap::new())),
+            turns: Default::default(),
         };
         host.set_config(wanted);
         host
+    }
+
+    /// The torrent's turn: a run holds it from its start until it has stopped, a delete while it
+    /// works. The next one waits for it, beside the window, so the last click wins whatever an
+    /// older start still does.
+    async fn turn(&self, hash: &str) -> tokio::sync::OwnedMutexGuard<()> {
+        let turn = (self.turns.lock().unwrap())
+            .entry(hash.to_owned())
+            .or_default()
+            .clone();
+        turn.lock_owned().await
     }
 
     /// Do `act` on `spec`'s torrent, in the background; its outcome comes back through
@@ -1911,7 +1933,7 @@ impl Host {
             let _writing = host.writing.lock().unwrap();
             let recording = host.recording.lock().unwrap().clone();
             if let Some(dir) = crate::torrentsleft::folder() {
-                for (hash, r) in recording.into_iter().filter(|(_, r)| !r.bare) {
+                for (hash, r) in recording.into_iter().filter(|(_, r)| !r.bare && !r.refused) {
                     write_record(&dir, &hash, r.record.as_ref());
                     if let Some(r) = host.recording.lock().unwrap().get_mut(&hash) {
                         r.bare = true;
@@ -1929,7 +1951,48 @@ impl Host {
 
     /// Whether [`Host::write_deletes_down`] has something to write.
     pub fn unwritten_deletes(&self) -> bool {
-        self.recording.lock().unwrap().values().any(|r| !r.bare)
+        (self.recording.lock().unwrap().values()).any(|r| !r.bare && !r.refused)
+    }
+
+    /// Whether a delete under way is one the disk refused to write down: no later start would
+    /// know of what is left of it.
+    pub fn refused_deletes(&self) -> bool {
+        self.recording.lock().unwrap().values().any(|r| r.refused)
+    }
+
+    /// The deletes the disk refused to write down in `dir` are written down once it takes them:
+    /// the files that go make room. Tried now and then beside the deletes, on one thread for all
+    /// of them, until none is left.
+    fn write_refused(&self, dir: &Path) {
+        let (host, dir) = (self.clone(), dir.to_owned());
+        let trying = std::thread::Builder::new()
+            .name("delete records".into())
+            .spawn(move || {
+                let mut pause = crate::deleter::TRY_AGAIN;
+                loop {
+                    std::thread::sleep(pause);
+                    let _writing = host.writing.lock().unwrap_or_else(|e| e.into_inner());
+                    let refused: Vec<Record> = (host.recording.lock().unwrap().values())
+                        .filter(|r| r.refused)
+                        .filter_map(|r| r.record.clone())
+                        .collect();
+                    if refused.is_empty() {
+                        return;
+                    }
+                    let began = std::time::Instant::now();
+                    for record in refused {
+                        if record.write(&dir).is_err() {
+                            break;
+                        }
+                        (host.recording.lock().unwrap()).remove(&record.spec.hash);
+                    }
+                    // Long records are a small part of the work, however often they are refused.
+                    pause = crate::deleter::TRY_AGAIN.max(10 * began.elapsed());
+                }
+            });
+        if let Err(e) = trying {
+            tracing::warn!("torrents: no thread to write the deletes down on ({e})");
+        }
     }
 
     /// The delete of `hash` written down in `dir`, its files as they are now.
@@ -1939,8 +2002,21 @@ impl Host {
             r.note(payload(&r.spec, &r.dest, file));
         }
         let _writing = self.writing.lock().unwrap();
-        write_record(dir, hash, record.as_ref());
-        self.recording.lock().unwrap().remove(hash);
+        let written = write_record(dir, hash, record.as_ref());
+        let mut recording = self.recording.lock().unwrap();
+        if written {
+            recording.remove(hash);
+        } else {
+            let first = !recording.values().any(|r| r.refused);
+            if let Some(r) = recording.get_mut(hash) {
+                r.record = record.clone();
+                r.refused = true;
+            }
+            if first {
+                self.write_refused(dir);
+            }
+        }
+        drop(recording);
         record
     }
 
@@ -1965,6 +2041,7 @@ impl Host {
                     since: std::time::Instant::now(),
                     record,
                     bare: false,
+                    refused: false,
                 },
             );
         }
@@ -2035,6 +2112,8 @@ impl Host {
                 if let Some(owner) = &spec.ownership {
                     host.ownership_ready(owner).await?;
                 }
+                // A start stopped just before may still be making its files.
+                let _turn = host.turn(&spec.hash).await;
                 let session = host.cell.lock().await.clone();
                 let data = data.ok_or_else(|| crate::i18n::t("no data folder").to_owned())?;
                 forget_torrent(
@@ -2065,7 +2144,7 @@ impl Host {
                             crate::i18n::fmt(
                                 // i18n: said after Delete with files when some files stayed on the disk; {file} is the download's name; the files' paths follow it
                                 crate::i18n::t("{file}: these files stayed on the disk, because MDM didn't create them or another download uses them:"),
-                                &[("file", &crate::i18n::isolate(&name))],
+                                &[("file", &crate::i18n::file_name(&name))],
                             ) + "\n\n"
                                 + &file_list(kept.iter().map(|p| p.as_path())),
                         );
@@ -2089,8 +2168,13 @@ impl Host {
             }
             // Its files are gone, or were said to stay.
             if let Some(dir) = records {
-                let hash = spec.hash.clone();
-                let over = move || crate::torrentsleft::remove(&dir, &hash);
+                let (host, hash) = (host.clone(), spec.hash.clone());
+                let over = move || {
+                    // One the disk refused to the end: not written any more from here on.
+                    let _writing = host.writing.lock().unwrap_or_else(|e| e.into_inner());
+                    host.recording.lock().unwrap().remove(&hash);
+                    crate::torrentsleft::remove(&dir, &hash);
+                };
                 let _ = tokio::task::spawn_blocking(over).await;
             }
             // Keep both the hash and its paths reserved until every old side effect is done.
@@ -2121,16 +2205,20 @@ fn payload(spec: &TorrentSpec, dest: &Path, file: Option<&Path>) -> Vec<PathBuf>
     }
 }
 
-/// `record` written in `dir`; None: an older one of that torrent goes.
-fn write_record(dir: &Path, hash: &str, record: Option<&Record>) {
+/// `record` written in `dir`; None: an older one of that torrent goes. False when the disk
+/// refused it.
+fn write_record(dir: &Path, hash: &str, record: Option<&Record>) -> bool {
     match record {
         // The files go all the same (a full disk is why they are deleted, maybe).
-        Some(r) => {
-            if let Err(e) = r.write(dir) {
+        Some(r) => (r.write(dir))
+            .inspect_err(|e| {
                 tracing::warn!("torrents: what is being deleted can't be written down ({e})");
-            }
+            })
+            .is_ok(),
+        None => {
+            crate::torrentsleft::remove(dir, hash);
+            true
         }
-        None => crate::torrentsleft::remove(dir, hash),
     }
 }
 
@@ -2320,7 +2408,7 @@ fn rename_on_disk(from: &Path, to: &Path) -> Result<(), String> {
             crate::i18n::t("Something named {name} is already in the torrent's folder"),
             &[(
                 "name",
-                &crate::i18n::isolate(&to.file_name().unwrap_or_default().to_string_lossy()),
+                &crate::i18n::file_name(&to.file_name().unwrap_or_default().to_string_lossy()),
             )],
         )
     };
@@ -2631,7 +2719,8 @@ pub struct Run {
     rt: tokio::runtime::Handle,
     hash: String,
     url: url::Url,
-    stopped: Arc<Mutex<bool>>,
+    /// Stop was pressed: the task of its start does it (`Run::start`).
+    stopped: tokio::sync::watch::Sender<bool>,
     /// What it does once finished (D-018, #2577).
     sharing: Sharing,
     /// Where it tells it finished waiting for "Keep sharing?" (`Host::waiting`).
@@ -2714,7 +2803,12 @@ impl Run {
         let waiting = host.waiting.clone();
         let (out, host, spec2, own2) = (state.clone(), host.clone(), spec.clone(), own.clone());
         let order2 = order.clone();
+        let (stopped, mut stop) = tokio::sync::watch::channel(false);
         rt.spawn(async move {
+            let _turn = host.turn(&spec2.hash).await;
+            if *stop.borrow() {
+                return;
+            }
             let res = async {
                 let swapped = prepare_storage(&host, &spec2, &dest, protected).await?;
                 let t = host.session(known).await?;
@@ -2736,9 +2830,13 @@ impl Run {
                 if t.has(&spec2.hash) {
                     // Its order before it asks any peer for a piece.
                     let _ = t.set_order(&spec2.hash, *order2.lock().unwrap());
-                    t.resume(&spec2.hash)
-                        .await
-                        .map_err(|e| crate::errors::torrent(&e))?;
+                    tokio::select! {
+                        done = t.resume(&spec2.hash) => {
+                            done.map_err(|e| crate::errors::torrent(&e))?;
+                        }
+                        // It waits for a check to end; a stop doesn't.
+                        Ok(_) = stop.wait_for(|s| *s) => {}
+                    }
                 } else {
                     let bytes = read_kept(&spec2.hash).await?;
                     t.add(
@@ -2759,7 +2857,21 @@ impl Run {
             }
             .await;
             match res {
-                Ok(t) => become_ready(&t, &spec2.hash, &out, &own2, &order2, &priorities2),
+                Ok(t) => {
+                    become_ready(&t, &spec2.hash, &out, &own2, &order2, &priorities2);
+                    // Not stopped but over (complete, say): the torrent stays as it is.
+                    if stop.wait_for(|s| *s).await.is_err() {
+                        return;
+                    }
+                    let finished = t
+                        .seen(&spec2.hash)
+                        .is_some_and(|s| s.phase == Phase::Finished);
+                    let _ = if finished {
+                        t.release(&spec2.hash).await
+                    } else {
+                        t.pause(&spec2.hash).await
+                    };
+                }
                 Err(e) => *out.lock().unwrap() = RunState::Failed(e),
             }
         });
@@ -2768,7 +2880,7 @@ impl Run {
             rt: rt.clone(),
             hash: spec.hash.clone(),
             url,
-            stopped: Arc::new(Mutex::new(false)),
+            stopped,
             sharing,
             waiting,
             folder: spec.folder.clone(),
@@ -2833,7 +2945,7 @@ impl Run {
             checksum_warning: None,
             mirrors: Vec::new(),
         };
-        if *self.stopped.lock().unwrap() {
+        if *self.stopped.borrow() {
             s.state = State::Cancelled;
             if let Some(st) = self.session().and_then(|t| t.seen(&self.hash)) {
                 s.downloaded = st.done;
@@ -2927,16 +3039,7 @@ impl Run {
 
     /// Stop: a completed run leaves the session; an incomplete one pauses to resume later.
     pub fn cancel(&self) {
-        *self.stopped.lock().unwrap() = true;
-        if let Some(t) = self.session() {
-            if t.seen(&self.hash)
-                .is_some_and(|s| s.phase == Phase::Finished)
-            {
-                self.release_in_background(&t);
-            } else {
-                self.pause_in_background(&t);
-            }
-        }
+        self.stopped.send_replace(true);
     }
 
     /// This torrent's own download limit (#39: not every torrent's): now if it is in the
@@ -3003,32 +3106,6 @@ impl Run {
     }
 }
 
-/// A peer's program as its torrent's Peers tab shows it, said encrypted when its connection is
-/// (#2654); the desktop's and the phone's.
-pub fn peer_client_text(q: &mdm_torrent::Peer) -> String {
-    let client = q.client.as_deref().unwrap_or("");
-    match (q.encrypted, client.is_empty()) {
-        (false, _) => client.to_owned(),
-        // i18n: a torrent's Peers tab: the connection to this peer is encrypted (its program unknown)
-        (true, true) => crate::i18n::t("Encrypted").to_owned(),
-        (true, false) => crate::i18n::fmt(
-            // i18n: a torrent's Peers tab: {client} = the peer's torrent program (e.g. qBittorrent 5.0), and the connection to it is encrypted
-            crate::i18n::t("{client}, encrypted"),
-            &[("client", client)],
-        ),
-    }
-}
-
-/// A torrent's Peers tab's Encrypted column (#2654): Yes, or nothing for a plain connection.
-pub fn encrypted_text(encrypted: bool) -> &'static str {
-    if encrypted {
-        // i18n: a torrent's Peers tab, the Encrypted column: the connection to this peer is encrypted
-        crate::i18n::t("Yes")
-    } else {
-        ""
-    }
-}
-
 /// What a web seed (#2155) is doing, for its row in a torrent's Peers tab (where a peer's
 /// program is): in use, fetching now, or dropped (a piece that failed its check, a server that
 /// kept failing).
@@ -3053,15 +3130,13 @@ pub fn details_of(t: &Torrents, hash: &str) -> Option<Details> {
     let done = stats.file_done.clone();
     let (entries, chosen, piece_length) = t.seen_files(hash).unwrap_or_default();
     let swarm = t.seen_swarm(hash);
+    let on = chosen_flags(chosen.as_deref(), entries.len());
     Some(Details {
         files: entries
             .into_iter()
             .enumerate()
             .filter(|(_, f)| !f.padding)
-            .map(|(i, f)| {
-                let on = chosen.as_ref().is_none_or(|c| c.contains(&i));
-                (i, f, on, done.get(i).copied().unwrap_or(0))
-            })
+            .map(|(i, f)| (i, f, on[i], done.get(i).copied().unwrap_or(0)))
             .collect(),
         piece_length,
         peers: swarm.peers,
@@ -3107,13 +3182,14 @@ fn kept_details_from(
             .collect(),
         _ => Vec::new(),
     };
+    let chosen = chosen_flags(spec.files.as_deref(), entries.len());
     Some(Details {
         files: entries
             .into_iter()
             .enumerate()
             .filter(|(_, f)| !f.padding)
             .map(|(i, f)| {
-                let on = spec.files.as_ref().is_none_or(|c| c.contains(&i));
+                let on = chosen[i];
                 let done = match &mapped {
                     Some(m) => m.get(i).copied().unwrap_or(0).min(f.size),
                     None if complete && on => f.size,
@@ -3214,6 +3290,22 @@ pub fn url_marks_direct(url: &url::Url) -> bool {
             .any(|(k, v)| k == DIRECT_MARK && v == "direct")
 }
 
+/// Which of a torrent's `count` files are among `files` (None: all). A torrent can have tens of
+/// thousands of files with nearly all of them chosen: searching the list for each file would be
+/// a billion steps, some of them in every frame of the progress window.
+pub fn chosen_flags(files: Option<&[usize]>, count: usize) -> Vec<bool> {
+    let Some(files) = files else {
+        return vec![true; count];
+    };
+    let mut on = vec![false; count];
+    for &i in files {
+        if let Some(f) = on.get_mut(i) {
+            *f = true;
+        }
+    }
+    on
+}
+
 /// The file the list row stands for: the torrent's folder, or its one file.
 pub fn dest_for(
     meta: &mdm_torrent::Meta,
@@ -3222,11 +3314,12 @@ pub fn dest_for(
     create_subfolder: bool,
 ) -> PathBuf {
     let folder = meta.folder_in_with_subfolder(dir, create_subfolder);
+    let on = chosen_flags(files, meta.files.len());
     let chosen: Vec<&mdm_torrent::FileEntry> = meta
         .files
         .iter()
         .enumerate()
-        .filter(|(i, f)| !f.padding && files.is_none_or(|c| c.contains(i)))
+        .filter(|(i, f)| !f.padding && on[*i])
         .map(|(_, f)| f)
         .collect();
     match chosen.as_slice() {
@@ -3242,11 +3335,12 @@ pub fn remote_choice(
     meta: &mdm_torrent::Meta,
     files: Option<&[usize]>,
 ) -> (Option<Vec<String>>, u64) {
+    let on = chosen_flags(files, meta.files.len());
     let ticked: Vec<&mdm_torrent::FileEntry> = meta
         .files
         .iter()
         .enumerate()
-        .filter(|(i, f)| !f.padding && files.is_none_or(|c| c.contains(i)))
+        .filter(|(i, f)| !f.padding && on[*i])
         .map(|(_, f)| f)
         .collect();
     let size = ticked.iter().map(|f| f.size).sum();
@@ -3268,6 +3362,18 @@ pub fn remote_choice(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_chosen_files_as_flags() {
+        assert_eq!(super::chosen_flags(None, 3), [true; 3]);
+        assert_eq!(super::chosen_flags(Some(&[]), 2), [false; 2]);
+        // In any order, twice, or past the end.
+        assert_eq!(
+            super::chosen_flags(Some(&[3, 0, 3, 9]), 4),
+            [true, false, false, true]
+        );
+        assert!(super::chosen_flags(Some(&[1]), 0).is_empty());
+    }
+
     #[test]
     fn saving_a_torrent_file_copies_the_kept_one() {
         let tmp = tempfile::tempdir().unwrap();
@@ -3442,6 +3548,7 @@ mod tests {
 
     fn a_spec() -> TorrentSpec {
         TorrentSpec {
+            from_magnet: false,
             ownership: None,
             hash: "h".into(),
             files: None,
@@ -3506,7 +3613,7 @@ mod tests {
             rt: tokio::runtime::Handle::current(),
             hash: hash.clone(),
             url: magnet_url(&hash, "Set"),
-            stopped: Arc::new(Mutex::new(false)),
+            stopped: tokio::sync::watch::Sender::new(false),
             sharing: Sharing::Stop,
             waiting: Arc::default(),
             folder: tmp.path().join("out"),
@@ -3536,6 +3643,352 @@ mod tests {
         run.set_priorities(vec![1]);
         assert_eq!(session.priorities(&hash), [1]);
         session.stop().await;
+    }
+
+    /// A torrent of one 12 MB file in 4 MB pieces, a copy on 127.0.0.1 that has it all, and a
+    /// session without it: what the speed's tests download over (#3670).
+    struct Pair {
+        tmp: tempfile::TempDir,
+        bytes: Vec<u8>,
+        hash: String,
+        seeder: Arc<Torrents>,
+        session: Arc<Torrents>,
+    }
+
+    const PIECE: u64 = 4 << 20;
+    /// How fast it comes: a piece takes 8 s, longer than the 5 s without a byte after which a
+    /// speed is 0.
+    const PACE: u64 = 512 << 10;
+
+    impl Pair {
+        async fn new() -> Pair {
+            use mdm_torrent::librqbit;
+            let tmp = tempfile::tempdir().unwrap();
+            let source = tmp.path().join("source");
+            std::fs::create_dir_all(&source).unwrap();
+            let data: Vec<u8> = (0..3 * PIECE / 4)
+                .flat_map(|i| (i as u32).wrapping_mul(2_654_435_761).to_le_bytes())
+                .collect();
+            std::fs::write(source.join("a.bin"), data).unwrap();
+            let spawner = librqbit::spawn_utils::BlockingSpawner::new(1);
+            let options = librqbit::CreateTorrentOptions {
+                name: Some("Set"),
+                trackers: Vec::new(),
+                piece_length: Some(PIECE as u32),
+            };
+            let made = librqbit::create_torrent(&source, options, &spawner)
+                .await
+                .unwrap();
+            let bytes = made.as_bytes().unwrap().to_vec();
+            let start = async |name: &str| {
+                let config = Config {
+                    offline: true,
+                    dht: false,
+                    require_authorization: false,
+                    ..Config::new(tmp.path().join(name))
+                };
+                Arc::new(Torrents::start(config).await.unwrap())
+            };
+            let (seeder, session) = (start("seeder").await, start("session").await);
+            let hash = seeder
+                .add(&bytes, &source, None, Vec::new(), false)
+                .await
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while seeder.stats(&hash).unwrap().phase != Phase::Finished {
+                assert!(std::time::Instant::now() < deadline, "seeder never checked");
+                // sleep-ok: a pause between polls, under the deadline above
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+            session.set_download_limit(Some(PACE));
+            Pair {
+                tmp,
+                bytes,
+                hash,
+                seeder,
+                session,
+            }
+        }
+
+        /// It downloads, from the seeder when `peer`; its row, as the list has it.
+        async fn download(&self, peer: bool) -> crate::model::Item {
+            let peers = peer.then(|| self.seeder.listen_addr().expect("seeder listens"));
+            let out = self.tmp.path().join("out");
+            self.session
+                .add(&self.bytes, &out, None, peers.into_iter().collect(), false)
+                .await
+                .unwrap();
+            let mut item = crate::model::Item::new(
+                1,
+                magnet_url(&self.hash, "Set"),
+                out,
+                crate::model::Category::General,
+            );
+            item.torrent = Some(a_spec());
+            item.size = Some(3 * PIECE);
+            self.run(&mut item);
+            item
+        }
+
+        /// The row's torrent runs (again).
+        fn run(&self, item: &mut crate::model::Item) {
+            let run = Run {
+                state: Arc::new(Mutex::new(RunState::Ready(self.session.clone()))),
+                rt: tokio::runtime::Handle::current(),
+                hash: self.hash.clone(),
+                url: item.url.clone(),
+                stopped: tokio::sync::watch::Sender::new(false),
+                sharing: Sharing::Stop,
+                waiting: Arc::default(),
+                folder: self.tmp.path().join("out"),
+                marked: Arc::default(),
+                limit: Arc::new(Mutex::new((None, None))),
+                order: Arc::new(Mutex::new(mdm_torrent::PieceOrder::RarestFirst)),
+                priorities: Arc::new(Mutex::new(Vec::new())),
+                busy: Arc::default(),
+                last: Mutex::new((0, None)),
+                releasing: Arc::default(),
+            };
+            let job = crate::model::Job::Torrent(run);
+            item.live = Some(crate::model::Live::new(job, item.downloaded));
+            item.status = crate::model::Status::Downloading;
+        }
+
+        async fn stop(self) {
+            self.session.stop().await;
+            self.seeder.stop().await;
+        }
+    }
+
+    /// The row read ten times a second, as the window reads it, for `secs` seconds from its
+    /// first byte; its speed must be the one the session's bytes really come at, measured here
+    /// beside it (however slowly a busy computer lets them come), once both had 3 s to settle.
+    async fn shows_what_arrives(item: &mut crate::model::Item, secs: f64) {
+        use crate::model::{SPEED_TAU, average};
+        use std::time::{Duration, Instant};
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut first = None;
+        // The bytes last counted and when, when one last came, and their average.
+        let (mut last, mut moved) = ((Instant::now(), 0), Instant::now());
+        let mut avg = 0.0;
+        // The real speed at each reading: the figure shown is up to a second older.
+        let mut real: Vec<(Instant, f64)> = Vec::new();
+        let (mut compared, mut off) = (0, Vec::new());
+        loop {
+            item.poll();
+            let crate::model::Job::Torrent(run) = &*item.live.as_ref().expect("it runs").dl else {
+                unreachable!()
+            };
+            let (now, fetched) = (Instant::now(), run.fetched().unwrap_or(0));
+            assert!(now < deadline, "no byte came");
+            if fetched > last.1 {
+                moved = now;
+            }
+            if let Some(first) = first {
+                let dt = now.duration_since(last.0).as_secs_f64();
+                avg = average(avg, fetched - last.1, dt, SPEED_TAU);
+                let t = now.duration_since(first).as_secs_f64();
+                if t >= secs {
+                    break;
+                }
+                real.push((now, avg / (1.0 - (-t / SPEED_TAU).exp())));
+                let lately = real
+                    .iter()
+                    .filter(|(at, _)| now.duration_since(*at) <= Duration::from_secs(1))
+                    .map(|(_, r)| *r);
+                let (lo, hi) =
+                    lately.fold((f64::MAX, 0.0f64), |(lo, hi), r| (lo.min(r), hi.max(r)));
+                // Nothing for nearly 5 s: the speed shown may be 0 by now.
+                if t >= 3.0 && now.duration_since(moved) < Duration::from_secs(4) {
+                    compared += 1;
+                    let shown = item.rate();
+                    if !(lo * 0.75..=hi * 1.35).contains(&shown) {
+                        off.push(format!(
+                            "{shown:.0} shown at {t:.1} s, really {lo:.0} to {hi:.0}"
+                        ));
+                    }
+                }
+            } else if fetched > 0 {
+                first = Some(now);
+            }
+            last = (now, fetched);
+            // sleep-ok: the interval the window reads at, under the deadline above
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        assert!(compared > 0, "no byte came for long");
+        assert!(off.is_empty(), "bytes a second: {off:#?}");
+    }
+
+    /// Stopped while it is still starting, a torrent really stops, and the last click wins,
+    /// whatever the stopped start does late: Stop; Stop, Resume; Stop, Resume, Stop.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_torrent_stopped_while_it_starts_ends_as_last_clicked() {
+        #[cfg(not(windows))]
+        use crate::unix::torrent_file_identity_at as identity_at;
+        #[cfg(windows)]
+        use crate::win32::torrent_file_identity_at as identity_at;
+        use futures::FutureExt;
+        let data = format!("mdm-torrent-stop-tests-{}", std::process::id());
+        mdm_ipc::set_data_dir(std::env::temp_dir().join(data));
+        let pair = Pair::new().await;
+        save_torrent(&pair.hash, &pair.bytes).unwrap();
+        let (host, rt) = (Host::new(None), tokio::runtime::Handle::current());
+        *host.cell.lock().await = Some(pair.session.clone());
+        let phase = || pair.session.stats(&pair.hash).ok().map(|s| s.phase);
+        // What the run said last: a wait that fails says it too (#4050).
+        let said = std::cell::RefCell::new(String::new());
+        let within = async |clicks: i32, what: &str, done: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+            while !done() {
+                let late = std::time::Instant::now() > deadline;
+                let (phase, said) = (phase(), said.borrow());
+                assert!(!late, "{clicks} clicks: not {what} but {phase:?} {said}");
+                drop(said);
+                // sleep-ok: a pause between polls, under the deadline above
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+            }
+        };
+        for clicks in 1..=3 {
+            let folder = pair.tmp.path().join(format!("out{clicks}"));
+            let (url, file) = (magnet_url(&pair.hash, "Set"), folder.join("a.bin"));
+            let mut item =
+                crate::model::Item::new(1, url, file.clone(), crate::model::Category::General);
+            let spec = item.torrent.insert(a_spec());
+            (spec.hash, spec.folder) = (pair.hash.clone(), folder);
+            let start = || {
+                let known = HashSet::new();
+                Run::start(&host, &rt, &item, known, None, Sharing::Keep, Vec::new())
+            };
+            // In the middle of its start: its file is made, the session isn't there yet.
+            let session = host.cell.lock().await;
+            let mut run = start();
+            within(clicks, "started", &|| file.exists()).await;
+            for click in 1..=clicks {
+                if click == 2 {
+                    let turn = host.turn(&pair.hash).now_or_never();
+                    assert!(turn.is_none(), "a start still at work let go of its turn");
+                    run = start();
+                } else {
+                    run.cancel();
+                }
+            }
+            drop(session);
+            let last = if clicks == 2 {
+                within(clicks, "ready", &|| run.session().is_some()).await;
+                Phase::Downloading
+            } else {
+                Phase::Paused
+            };
+            within(clicks, "as last clicked", &|| phase() == Some(last)).await;
+            // Its row let go of it, stopped or not: it stays so, and the start stopped before
+            // its turn (3 clicks) did nothing.
+            let state = run.state.clone();
+            drop(run);
+            drop(host.turn(&pair.hash).await);
+            assert_eq!(phase(), Some(last), "{clicks} clicks, then left alone");
+            let started = !matches!(*state.lock().unwrap(), RunState::Starting);
+            assert_eq!(started, clicks < 3, "{clicks} clicks");
+            pair.session.remove(&pair.hash, false).await.unwrap();
+            if clicks == 2 {
+                // Complete, started by hand to share: stopped, it leaves the session. Its bytes
+                // written into the file MDM made, not `std::fs::copy`: on macOS that brings the
+                // source's dates along, the file is then no longer known as MDM's own, and the
+                // start waits for an answer to "Use existing torrent files" (#4050).
+                let made = identity_at(&file).unwrap();
+                let whole = std::fs::read(pair.tmp.path().join("source/a.bin")).unwrap();
+                {
+                    use std::io::Write;
+                    let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+                    f.write_all(&whole).unwrap();
+                }
+                assert_eq!(identity_at(&file).unwrap(), made, "still the file MDM made");
+                let run = start();
+                let shared = || {
+                    let s = run.snapshot();
+                    said.replace(format!("({:?}, error {:?})", s.state, s.error));
+                    s.state == State::Done
+                };
+                within(clicks, "shared", &shared).await;
+                run.cancel();
+                within(clicks, "out of the session", &|| phase().is_none()).await;
+            }
+        }
+        pair.stop().await;
+    }
+
+    /// #3670: with pieces that take 8 s each, the speed shown is the one the bytes arrive at from
+    /// the first piece on, never 0, nor a whole piece at once; after a pause and a resume too,
+    /// where the count of what arrived starts over.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_torrents_speed_follows_its_bytes_not_its_pieces() {
+        let pair = Pair::new().await;
+        let mut item = pair.download(true).await;
+        shows_what_arrives(&mut item, 10.0).await;
+        assert!(item.downloaded.is_multiple_of(PIECE), "checked pieces only");
+
+        pair.session.pause(&pair.hash).await.unwrap();
+        item.live = None;
+        assert_eq!(item.rate(), 0.0);
+        pair.session.resume(&pair.hash).await.unwrap();
+        pair.run(&mut item);
+        shows_what_arrives(&mut item, 7.0).await;
+        assert!(item.seconds_left().is_some_and(|s| s > 1.0));
+        pair.stop().await;
+    }
+
+    /// #3670: a piece that fails its check did arrive: its speed shows, and nothing of it counts
+    /// as downloaded.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_piece_that_fails_its_check_shows_its_speed_and_no_progress() {
+        let pair = Pair::new().await;
+        // The seeder's file changes after its check: every piece it sends is wrong.
+        let file = pair.tmp.path().join("source").join("a.bin");
+        let mut data = std::fs::read(&file).unwrap();
+        for piece in data.chunks_mut(PIECE as usize) {
+            let last = piece.len() - 1;
+            piece[last] ^= 0xff;
+        }
+        {
+            use std::io::{Seek, Write};
+            let mut f = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+            f.rewind().unwrap();
+            f.write_all(&data).unwrap();
+        }
+        let mut item = pair.download(true).await;
+        shows_what_arrives(&mut item, 6.5).await;
+        // Wait for the check itself: the piece is thrown away with its peer.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while pair.session.stats(&pair.hash).unwrap().fetched < PIECE {
+            assert!(std::time::Instant::now() < deadline, "the piece never came");
+            // sleep-ok: a pause between polls, under the deadline above
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        item.poll();
+        assert_eq!(item.downloaded, 0);
+        pair.stop().await;
+    }
+
+    /// #3670: no peer, no byte: no speed and no time left.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_torrent_without_peers_shows_no_speed() {
+        let pair = Pair::new().await;
+        let mut item = pair.download(false).await;
+        // Its files are checked first, however long a busy computer takes; the time left shown
+        // then is the check's.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while pair.session.stats(&pair.hash).unwrap().phase == Phase::Checking {
+            assert!(std::time::Instant::now() < deadline, "never checked");
+            // sleep-ok: a pause between polls, under the deadline above
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while std::time::Instant::now() < until {
+            item.poll();
+            assert_eq!((item.rate(), item.seconds_left()), (0.0, None));
+            // sleep-ok: the interval the window reads at; the 2 s watched are the point
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        pair.stop().await;
     }
 
     /// #2477: a finished torrent the session doesn't hold shows what its kept .torrent says:
@@ -3655,6 +4108,8 @@ mod tests {
         let file = tmp.path().join("same-hash.torrent");
         std::fs::write(&file, b"old metadata").unwrap();
         let dest = spec.folder.join("README.txt");
+        // A start of it, stopped just before, still at work.
+        let turn = host.turn(&spec.hash).await;
         host.start_delete(
             &tokio::runtime::Handle::current(),
             DeleteRequest {
@@ -3674,13 +4129,19 @@ mod tests {
         tokio::task::yield_now().await;
         assert!(file.exists(), "old delete is held before touching metadata");
         ready.send_replace(Some(Ok(())));
-        tokio::time::timeout(std::time::Duration::from_secs(5), async {
-            while host.busy(&spec.hash) {
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .unwrap();
+        let over = async |millis| {
+            tokio::time::timeout(std::time::Duration::from_millis(millis), async {
+                while host.busy(&spec.hash) {
+                    // sleep-ok: a pause between polls, under the deadline above
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await
+        };
+        assert!(over(200).await.is_err(), "it didn't wait for the start");
+        assert!(file.exists(), "the start may still read the metadata");
+        drop(turn);
+        over(5000).await.unwrap();
         assert!(!file.exists());
         assert!(host.deletion_claims().is_empty());
         std::fs::write(&file, b"new add's metadata").unwrap();
@@ -3717,11 +4178,8 @@ mod tests {
         })
         .await
         .unwrap();
-        assert!(
-            crate::dialogs::told()
-                .iter()
-                .any(|(title, text)| *title == "Delete" && text.contains(&name))
-        );
+        let ours = crate::dialogs::told_with(&name);
+        assert!(ours.iter().any(|(title, _)| *title == "Delete"));
         assert_eq!(std::fs::read(file).unwrap(), b"keep metadata");
     }
 
@@ -4140,12 +4598,7 @@ mod tests {
         assert!(over.await.unwrap());
         assert_eq!(t.left(), ["a.bin", "b.bin", "sub/c.bin"]);
         assert!(!host.recording_deletes() && !host.unwritten_deletes());
-        // Other tests' messages may be there too: they are put back.
-        let (ours, others): (Vec<_>, Vec<_>) = (crate::dialogs::told().into_iter())
-            .partition(|(_, text)| text.contains("The one that broke"));
-        others
-            .into_iter()
-            .for_each(|(t, text)| crate::dialogs::tell(t, text));
+        let ours = crate::dialogs::told_with("The one that broke");
         assert_eq!(ours.len(), 1);
     }
 
@@ -4193,6 +4646,55 @@ mod tests {
                 assert_eq!(seen.try_recv(), Ok((true, true)));
             }
         }
+    }
+
+    /// #2728: a delete the disk has no room to write down (a file stands where the records go)
+    /// keeps the list's save waiting, and is written down once there is room.
+    #[tokio::test]
+    async fn a_torrents_delete_a_full_disk_refused_to_record_is_recorded_later() {
+        let t = OnDisk::new(true).await;
+        std::fs::write(&t.records, b"in the way").unwrap();
+        let host = Host::new(None);
+        let (records, hash, asked) = (t.records.clone(), t.spec.hash.clone(), host.clone());
+        let (tx, seen) = mpsc::channel();
+        host.start_delete(
+            &tokio::runtime::Handle::current(),
+            DeleteRequest {
+                spec: t.spec.clone(),
+                dest: t.folder.clone(),
+                files: true,
+                // Asked for as its files are about to go.
+                protected: Box::new(move || {
+                    let waits = asked.recording_deletes();
+                    std::fs::remove_file(&records).unwrap();
+                    let record = records.join(format!("{hash}.json"));
+                    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+                    while !record.exists() && std::time::Instant::now() < until {
+                        // sleep-ok: a poll interval
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    let _ = tx.send((waits, record.exists()));
+                    Vec::new()
+                }),
+                name: "Set".into(),
+                file: Some(t.torrent()),
+                data: Some(t.data.clone()),
+                records: Some(t.records.clone()),
+                left: None,
+            },
+        );
+        let over = host.clone();
+        let over = tokio::task::spawn_blocking(move || {
+            over.finish_deletes(std::time::Duration::from_secs(60))
+        });
+        assert!(over.await.unwrap());
+        assert_eq!(
+            seen.try_recv(),
+            Ok((true, true)),
+            "(the list waits, recorded)"
+        );
+        assert_eq!(t.left(), [""; 0]);
+        assert!(!host.recording_deletes() && !t.recorded());
     }
 
     /// A file ticked on a torrent out of the session (finished, its session stopped while
@@ -4434,6 +4936,7 @@ mod tests {
     #[test]
     fn seeding_limits_are_reached() {
         let spec = |uploaded, seeded_secs| TorrentSpec {
+            from_magnet: false,
             ownership: None,
             hash: "h".into(),
             files: None,
@@ -4493,6 +4996,7 @@ mod tests {
     #[test]
     fn enough_other_seeds_stop_sharing() {
         let mut spec = TorrentSpec {
+            from_magnet: false,
             ownership: None,
             hash: "h".into(),
             files: None,
@@ -4539,26 +5043,6 @@ mod tests {
         spec.uploaded = 0;
         spec.share = Some(OwnShare::default());
         assert_eq!(sharing_limit_reached(&spec, 100, three), None);
-    }
-
-    /// #2654: an encrypted peer says so after its program, or alone when the program is unknown.
-    #[test]
-    fn an_encrypted_peer_says_so() {
-        let peer = |client: Option<&str>, encrypted| mdm_torrent::Peer {
-            addr: "1.2.3.4:6881".into(),
-            client: client.map(str::to_owned),
-            fetched: 0,
-            uploaded: 0,
-            kind: None,
-            encrypted,
-        };
-        assert_eq!(peer_client_text(&peer(Some("qB 5.0"), false)), "qB 5.0");
-        assert_eq!(
-            peer_client_text(&peer(Some("qB 5.0"), true)),
-            "qB 5.0, encrypted"
-        );
-        assert_eq!(peer_client_text(&peer(None, true)), "Encrypted");
-        assert_eq!(peer_client_text(&peer(None, false)), "");
     }
 
     /// #39: a .torrent's web address, by its path, the name the browser gave or its type.

@@ -308,6 +308,8 @@ struct PickAsk {
     sub_auto: Option<bool>,
     /// The menu's "Subtitles only" (#2731).
     subs_only: bool,
+    /// The menu's "Thumbnail only" (#3524).
+    thumb_only: bool,
 }
 
 /// A download the extension left to the browser: why (a `Declined` code, or `site-access`:
@@ -663,7 +665,8 @@ fn clean(s: &str, max: usize) -> String {
 }
 
 /// The log line for a download left to the browser. A private window's site and file name are
-/// left out: the log outlives the window.
+/// left out: the log outlives the window. The others are in quotes: a crash report leaves out
+/// what is (crates/crash/src/report.rs).
 fn left_line(browser: &str, site: &str, name: &str, reason: &str, private: bool) -> String {
     let browser = if browser.is_empty() {
         "a browser"
@@ -675,9 +678,9 @@ fn left_line(browser: &str, site: &str, name: &str, reason: &str, private: bool)
     } else {
         match (clean(name, 200), clean(site, 200)) {
             (n, s) if n.trim().is_empty() && s.trim().is_empty() => "a download".to_owned(),
-            (n, s) if s.trim().is_empty() => n,
-            (n, s) if n.trim().is_empty() => format!("a download from {s}"),
-            (n, s) => format!("{n} from {s}"),
+            (n, s) if s.trim().is_empty() => format!("{n:?}"),
+            (n, s) if n.trim().is_empty() => format!("a download from {s:?}"),
+            (n, s) => format!("{n:?} from {s:?}"),
         }
     };
     format!("browser integration: {browser} keeps {what}: {reason}")
@@ -877,6 +880,7 @@ fn menu_command(
                         .map(str::to_owned),
                     sub_auto: p.sub_auto,
                     subs_only: p.subs_only,
+                    thumb_only: p.thumb_only,
                 }),
                 private: m.private,
                 ..Default::default()
@@ -1993,6 +1997,8 @@ fn package_manifests(_: Option<&str>) -> Result<(), String> {
 }
 
 fn main() {
+    #[cfg(target_os = "linux")]
+    mdm_ipc::restore_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     let all_users = args.iter().any(|a| a == "--all-users");
     let result = match args.first().map(String::as_str).unwrap_or_default() {
@@ -2734,6 +2740,7 @@ mod tests {
                 sub_lang: None,
                 sub_auto: None,
                 subs_only: false,
+                thumb_only: false,
             })
         );
         assert!(cmd.private && cmd.startup && cmd.wants_reply());
@@ -2808,6 +2815,7 @@ mod tests {
                 sub_lang: Some("ext:0".into()),
                 sub_auto: Some(false),
                 subs_only: false,
+                thumb_only: false,
             })
         );
         // The menu's Subtitles only (#2731): passed on as asked, its place beyond every list.
@@ -2819,6 +2827,15 @@ mod tests {
         assert!(cmd.video_pick.is_some_and(|p| p.subs_only
             && p.sub_lang.is_none()
             && p.choice == mdm_ipc::SUBS_ONLY_CHOICE));
+        // The menu's Thumbnail only (#3524), the same way.
+        let thumb_only: Message = serde_json::from_str(
+            r#"{"videoPick":{"token":"abc","choice":1048577,"thumbOnly":true}}"#,
+        )
+        .unwrap();
+        let cmd = menu_command(MenuAsk::Pick, &thumb_only, &rules, "").unwrap();
+        assert!(cmd.video_pick.is_some_and(|p| p.thumb_only
+            && !p.subs_only
+            && p.choice == mdm_ipc::THUMB_ONLY_CHOICE));
         // The menu's subtitle chips: "None" (an empty subLang) reaches the app as no subtitles,
         // not as nothing asked (which saves Options' subtitles); a language trimmed; an
         // overlong one dropped.
@@ -3318,7 +3335,7 @@ mod tests {
         let reason = mdm_ipc::capture::Declined::FileType.reason();
         assert_eq!(
             left_line("Waterfox", "x.test", "p.png", reason, false),
-            "browser integration: Waterfox keeps p.png from x.test: its type isn't in Options > File types"
+            r#"browser integration: Waterfox keeps "p.png" from "x.test": its type isn't in Options > File types"#
         );
         // A private window's download is never named; nor can a name break the line.
         let private = left_line("Google Chrome", "secret.test", "s.zip", reason, true);

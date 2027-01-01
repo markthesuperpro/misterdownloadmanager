@@ -6,6 +6,7 @@
 //!
 //! * [`rpc`]: the requests and batches, the methods, the `token:` secret ([`rpc::Auth`]).
 //! * [`options`]: aria2's options read into MDM's (`dir`, `out`, `header`, `split`…).
+//! * [`refusal`]: why a request was refused, in MDM's own words, for its log.
 //! * [`notify`]: the WebSocket notifications, from what changed in the downloads.
 //! * The server (feature `server`): `/jsonrpc` over HTTP (POST, and GET with Base64 params) and
 //!   WebSocket, on `127.0.0.1` and, when the user allows the local network, the remote
@@ -18,6 +19,7 @@
 
 pub mod notify;
 pub mod options;
+pub mod refusal;
 pub mod rpc;
 
 #[cfg(feature = "server")]
@@ -210,6 +212,8 @@ mod server {
         pub(crate) paced: Mutex<HashMap<(IpAddr, String), Instant>>,
         /// Every wrong secret of the last second, whoever sent it ([`GUESSES`]).
         pub(crate) guesses: Mutex<VecDeque<Instant>>,
+        /// The refusals logged this minute.
+        lines: Mutex<Lines>,
         /// Turns to have a body read and handled ([`BODIES`] at once).
         pub(crate) bodies: Arc<tokio::sync::Semaphore>,
         /// The notifications, to every open WebSocket.
@@ -225,6 +229,9 @@ mod server {
         pub(crate) config: Config,
         pub(crate) status: Option<Status>,
         tasks: Vec<tokio::task::JoinHandle<()>>,
+        /// The sockets of `tasks`. A stopped task lets go of its port only a moment later, so a
+        /// restart on the same address goes on with the socket it has.
+        sockets: Vec<std::net::TcpListener>,
         /// Counts the restarts: a connection (a WebSocket) still open from before one is closed.
         pub(crate) generation: u64,
     }
@@ -243,6 +250,9 @@ mod server {
     /// The most wrong secrets taken in a second from every caller together; past them, no
     /// secret is read until the second is over.
     pub const GUESSES: usize = 10;
+    /// The most refusals logged in [`LINES_FOR`]: anyone who reaches the port can cause one.
+    const LINES: usize = 30;
+    const LINES_FOR: Duration = Duration::from_secs(60);
     /// A connection idle this long is closed (headers, a body or a WebSocket that stopped).
     pub const IDLE: Duration = Duration::from_secs(30);
     /// How long a WebSocket has to send a call with the right secret.
@@ -274,6 +284,7 @@ mod server {
                 }),
                 paced: Mutex::default(),
                 guesses: Mutex::default(),
+                lines: Mutex::default(),
                 bodies: Arc::new(tokio::sync::Semaphore::new(BODIES)),
                 notes,
                 sockets: AtomicUsize::new(0),
@@ -327,6 +338,7 @@ mod server {
             for t in st.tasks.drain(..) {
                 t.abort();
             }
+            let old = std::mem::take(&mut st.sockets);
             st.generation += 1;
             this.paced.lock().unwrap().clear();
             if !st.config.on {
@@ -345,11 +357,17 @@ mod server {
             }
             let mut failure = None;
             let mut addrs = Vec::new();
+            let mut sockets = Vec::new();
             for ip in ips {
                 if !mdm_remote::may_bind(ip) {
                     continue;
                 }
-                let l = match std::net::TcpListener::bind((ip, st.config.port)) {
+                let at = SocketAddr::new(ip, st.config.port);
+                let bound = match old.iter().find(|s| s.local_addr().is_ok_and(|a| a == at)) {
+                    Some(s) => s.try_clone(),
+                    None => std::net::TcpListener::bind(at),
+                };
+                let (l, socket) = match bound.and_then(|s| Ok((s.try_clone()?, s))) {
                     Ok(l) => l,
                     Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
                         failure = Some(Status::PortInUse(st.config.port));
@@ -390,6 +408,7 @@ mod server {
                     }
                 }));
                 addrs.push(addr);
+                sockets.push(socket);
             }
             {
                 let mut info = this.info.lock().unwrap();
@@ -407,6 +426,7 @@ mod server {
                 return;
             }
             tracing::info!("aria2 RPC: listening on {addrs:?}");
+            st.sockets = sockets;
             st.status = Some(Status::Listening(addrs));
         }
 
@@ -428,12 +448,47 @@ mod server {
             p.get(key).is_some_and(|until| *until > now)
         }
 
+        /// A refusal, in the log: `what` holds only MDM's own words ([`crate::refusal`]), never
+        /// what the caller sent.
+        pub(crate) fn log_refused(&self, what: impl std::fmt::Display) {
+            let n = self.lines.lock().unwrap().next(Instant::now());
+            if n <= LINES {
+                tracing::info!("aria2 RPC: refused {what}");
+            } else if n == LINES + 1 {
+                tracing::info!("aria2 RPC: more was refused, not logged for a minute");
+            }
+        }
+
         /// `key` sent a wrong secret: paced from now, and counted among this second's.
         pub(crate) fn pace(&self, key: (IpAddr, String)) {
             tracing::info!("aria2 RPC: a wrong or missing secret ({})", key.0);
             let now = Instant::now();
             self.guesses.lock().unwrap().push_back(now);
             self.paced.lock().unwrap().insert(key, now + PACE);
+        }
+    }
+
+    /// The refusals since `since`, for [`LINES`].
+    #[derive(Default)]
+    struct Lines {
+        since: Option<Instant>,
+        refused: usize,
+    }
+
+    impl Lines {
+        /// One more at `now`: which one it is in its [`LINES_FOR`], from 1.
+        fn next(&mut self, now: Instant) -> usize {
+            if self
+                .since
+                .is_none_or(|t| now.duration_since(t) >= LINES_FOR)
+            {
+                *self = Lines {
+                    since: Some(now),
+                    refused: 0,
+                };
+            }
+            self.refused = self.refused.saturating_add(1);
+            self.refused
         }
     }
 
@@ -491,6 +546,15 @@ mod server {
             }
             assert!(!guess_room(&mut seen, t + Duration::from_millis(500)));
             assert!(guess_room(&mut seen, t + Duration::from_millis(1001)));
+        }
+
+        #[test]
+        fn refusals_are_counted_by_the_minute() {
+            let mut lines = Lines::default();
+            let t = Instant::now();
+            assert_eq!(lines.next(t), 1);
+            assert_eq!(lines.next(t + Duration::from_secs(59)), 2);
+            assert_eq!(lines.next(t + Duration::from_secs(60)), 1);
         }
 
         #[test]

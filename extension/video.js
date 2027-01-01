@@ -78,6 +78,7 @@
     video_all_qualities: "All qualities and subtitles...",
     video_part: "Download a part from here...",
     video_subs_only: "Subtitles only",
+    video_thumb_only: "Thumbnail only",
     video_looking: "Looking up the qualities…",
     video_no_choices: "No video to download here",
     video_playlist: "A list of videos: choose them in Mister Download Manager",
@@ -171,28 +172,35 @@
           const id = watch(pathId);
           if (id) return id;
         }
-        // The page is this video's own: a watch page, with or without a list on it.
-        const own = watch(url.searchParams.get("v"));
-        if (own && url.pathname.startsWith("/watch")) return own;
-        const shown = watch(document.querySelector("ytd-watch-flexy")?.getAttribute("video-id"));
-        if (shown && url.pathname.startsWith("/watch")) return shown;
-        const player = watch(document.querySelector("#movie_player")?.getAttribute("video-id"));
-        if (player) return player;
+        // Only the main player owns a watch page's address and video-id. Its recommendations
+        // share the page and even ytd-watch-flexy, but each has its own card (#3877).
+        const preview = watchPreview(v, url);
+        if (!preview) {
+          const own = watch(url.searchParams.get("v"));
+          if (own && url.pathname.startsWith("/watch")) return own;
+          const shown = watch(document.querySelector("ytd-watch-flexy")?.getAttribute("video-id"));
+          if (shown && url.pathname.startsWith("/watch")) return shown;
+          const player = watch(document.querySelector("#movie_player")?.getAttribute("video-id"));
+          if (player) return player;
+        }
         // A player inside the card it belongs to (a feed, a search, a playlist): the card links to
         // the video. Only a container that names exactly one video counts — walking on into the
         // page's column would find some other card's link and send the wrong video, which is worse
         // than sending none.
-        for (let node = v, i = 0; node && i < 12; i += 1, node = node.parentElement) {
+        for (let node = v, i = 0; node && i < 12; i += 1, node = upFrom(node)) {
+          if (preview && (node.localName === "ytd-watch-flexy" || node.getAttribute?.("id") === "related" || manyVideos(node))) break;
           const ids = new Set();
-          for (const a of node.querySelectorAll?.('a[href*="/watch?"], a[href*="youtu.be/"]') || []) {
-            const link = new URL(a.href, location.href);
-            const id = link.hostname.endsWith("youtu.be")
-              ? link.pathname.split("/")[1]
-              : link.searchParams.get("v");
+          const links = node.querySelectorAll?.('a[href*="/watch?"], a[href*="youtu.be/"]') || [];
+          for (const a of node.localName === "a" ? [node, ...links] : links) {
+            const link = linkTo(a.href);
+            if (!link) continue;
+            const host = siteName(link.hostname);
+            const id = host === "youtu.be" ? link.pathname.split("/")[1]
+              : host === "youtube.com" && link.pathname === "/watch" ? link.searchParams.get("v") : null;
             if (watch(id)) ids.add(id);
           }
           if (ids.size === 1) return watch([...ids][0]);
-          if (ids.size > 1) break;
+          if (ids.size > 1 || (preview && isRecommendation(node))) break;
         }
         // A page that plays a video and names none: not the video's page, so not the app's.
         return null;
@@ -202,6 +210,19 @@
       // Not an address this page can reason about: its own follows.
     }
     return location.href;
+  }
+
+  const isRecommendation = (node) =>
+    node.localName === "ytd-compact-video-renderer" || node.localName === "yt-lockup-view-model";
+
+  function watchPreview(v, url) {
+    if (url.pathname !== "/watch" || siteName(url.hostname) !== "youtube.com") return false;
+    const main = document.querySelector("#movie_player");
+    for (let node = v; node; node = upFrom(node)) {
+      if (node === main) return false;
+      if (isRecommendation(node) || node.getAttribute?.("id") === "inline-preview-player") return true;
+    }
+    return Boolean(main);
   }
 
   // ---- the qualities: the app looks the video up (yt-dlp), the user picks one here ------------
@@ -227,7 +248,8 @@
     const n = Number(bytes);
     if (!Number.isFinite(n) || n <= 0) return "";
     const units = [["gigabyte", 2 ** 30], ["megabyte", 2 ** 20], ["kilobyte", 2 ** 10]];
-    const [unit, per] = units.find(([, u]) => n >= u) || ["byte", 1];
+    // From what the unit below would round to 1,024 of (as popup-ui.js).
+    const [unit, per] = units.find(([, u]) => n >= u * (1023.95 / 1024)) || ["byte", 1];
     try {
       return new Intl.NumberFormat(lang, { style: "unit", unit, unitDisplay: "short", maximumFractionDigits: 1 }).format(n / per);
     } catch {
@@ -429,14 +451,15 @@
   };
 
   // The links in a container (the container itself when it is one), as addresses, with whether
-  // each holds a <time> (a timestamp link: a post's own permalink) and its href as written.
+  // each holds a <time> (a timestamp link: a post's own permalink), its href as written and the
+  // link itself.
   function linksIn(node, sel = "a[href]") {
     const found = [];
     const own = node.localName === "a" ? [node] : [];
     for (const a of [...own, ...(node.querySelectorAll ? node.querySelectorAll(sel) : [])]) {
       const raw = a.getAttribute && a.getAttribute("href");
       const u = linkTo(raw);
-      if (u && /^https?:$/.test(u.protocol)) found.push({ u, raw, time: Boolean(a.querySelector && a.querySelector("time")) });
+      if (u && /^https?:$/.test(u.protocol)) found.push({ a, u, raw, time: Boolean(a.querySelector && a.querySelector("time")) });
     }
     return found;
   }
@@ -732,6 +755,39 @@
         return { sure, maybe: new Map() };
       },
       own: (u) => /^(?:\/[\w.]+)?\/(?:p|tv|reels?)\/[\w-]{5,}|^\/stories\/[^/]+\/\d/.test(u.pathname),
+    },
+    {
+      // A Threads post sits ~21 levels above its <video> inside data-pressable-container="true"
+      // (past nearest()'s default 16-level walk), with its timestamp link (/@<user>/post/<code>)
+      // at level 20 and sibling self-reply posts in the wrapper above it. A quoted post has its own
+      // pressable container nearer the video. Keep a direct progressive .mp4 file beside the post
+      // (`keepFile`): yt-dlp has no Threads extractor yet, and feed players often serve a plain
+      // MP4 directly.
+      hosts: /^threads\.(?:com|net)$/,
+      embed: (u) => /^\/(?:@[\w.]+\/post|t)\/[\w-]{5,}\/embed\/?$/.test(u.pathname),
+      keepFile: true,
+      find(v) {
+        const top = postAround(v, "data-pressable-container");
+        return nearest(v, (node) => this.read(node, top), top);
+      },
+      // `top`: the video's own post. A link in another one's container below it is the post it
+      // quotes, whose name isn't this video's.
+      read(node, top) {
+        const sure = new Map();
+        const maybe = new Map();
+        for (const { a, u, time } of linksIn(node)) {
+          if (top && postAround(a, "data-pressable-container") !== top) continue;
+          if (!/(^|\.)threads\.(?:com|net)$/.test(u.hostname)) continue;
+          let m;
+          if ((m = /^\/@([\w.]+)\/post\/([\w-]{5,})/.exec(u.pathname))) {
+            (time ? sure : maybe).set(m[2], `${location.origin}/@${m[1]}/post/${m[2]}`);
+          } else if ((m = /^\/t\/([\w-]{5,})/.exec(u.pathname))) {
+            (time ? sure : maybe).set(m[1], `${location.origin}/t/${m[1]}`);
+          }
+        }
+        return { sure, maybe };
+      },
+      own: (u) => /^\/(?:@[\w.]+\/post|t)\/[\w-]{5,}/.test(u.pathname),
     },
     {
       // A post (shreddit-post, old Reddit's .thing) names its permalink in its attributes; its
@@ -1624,6 +1680,7 @@ button:focus-visible { outline: none; }
   <button role="menuitem" data-act="window"><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><path d="M2.5 4h11M2.5 8h11M2.5 12h7"/></svg></span><span></span></button>
   <button role="menuitem" data-act="part"><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><path d="M3.5 2.5v11M12.5 2.5v11M3.5 8h9M6 6l-2.5 2L6 10M10 6l2.5 2L10 10"/></svg></span><span></span></button>
   <button role="menuitem" data-act="subs" hidden><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M4.5 8h3M9 8h2.5M4.5 10.5h7"/></svg></span><span></span></button>
+  <button role="menuitem" data-act="thumb" hidden><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><rect x="2" y="3" width="12" height="10" rx="1.5"/><circle cx="5.5" cy="6.3" r="1.1"/><path d="M2.5 11.5l3.2-2.8 2.2 1.8 2.8-3 2.8 3"/></svg></span><span></span></button>
   <div class="hr"></div>
   <button role="menuitem" data-act="home" hidden><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M9 5.5h1.5v1.5"/></svg></span><span></span></button>
   <button role="menuitem" data-act="hide"><span class="mi"><svg viewBox="0 0 16 16" ${ICON} stroke-width="1.4"><circle cx="8" cy="8" r="5.5"/><path d="M4.2 11.8l7.6-7.6"/></svg></span><span></span><span class="k">Esc</span></button>
@@ -1659,6 +1716,7 @@ button:focus-visible { outline: none; }
   item("window").lastElementChild.textContent = t("video_all_qualities");
   item("part").lastElementChild.textContent = t("video_part");
   item("subs").lastElementChild.textContent = t("video_subs_only");
+  item("thumb").lastElementChild.textContent = t("video_thumb_only");
   item("home").lastElementChild.textContent = t("video_home");
   item("hide").children[1].textContent = t("video_hide_here");
   item("fullscreen").children[1].textContent = t("popup_video_hide_fullscreen");
@@ -1763,8 +1821,9 @@ button:focus-visible { outline: none; }
       // Its own entry: the words between it and the links beside it, not past a { or }.
       const before = text.slice(Math.max(i ? marks[i - 1].index + marks[i - 1][0].length : 0, m.index - 80), m.index);
       const after = text.slice(end, Math.min(i + 1 < marks.length ? marks[i + 1].index : text.length, end + 80));
+      // The "\" of an escaped quote after it (JSON inside a script's string) isn't the address's.
       // "\/", "&" and "&amp;" undone in one pass: each once, never one made by another.
-      const url = m[0].replace(/\\\/|\\u0026|&amp;/gi, (e) => (e === "\\/" ? "/" : "&"));
+      const url = m[0].replace(/\\+$/, "").replace(/\\\/|\\u0026|&amp;/gi, (e) => (e === "\\/" ? "/" : "&"));
       const entry = `${before.split(/[{}]/).pop()} ${after.split(/[{}]/)[0]}`;
       return { url, height: streamHeight(url) || streamHeight(entry, true) };
     });
@@ -1809,9 +1868,10 @@ button:focus-visible { outline: none; }
   }
   // What the button sends for a video, and its look-up's key: what it plays (its blob:) when
   // nothing names it (#1092: what the tab played for it may still be offered), else the page (the
-  // stream it wrote for it, read as the look-up starts).
+  // stream it wrote for it, read as the look-up starts). Beside other players of the page, what it
+  // plays too: a post's video and the one it quotes have one page (#3244).
   const lookKey = (d) =>
-    d.url === null ? (d.blob ? `played ${d.blob}` : d.page ? `page ${location.href}` : null) : `${d.url} ${d.src}`;
+    d.url === null ? (d.blob ? `played ${d.blob}` : d.page ? `page ${location.href}` : null) : `${d.url} ${d.src}${d.beside ? ` ${d.blob}` : ""}`;
   // What download sends for the video now ({v, d, key}), kept a moment (the DOM walk is not free).
   let current = null;
   function describeNow(v) {
@@ -1898,7 +1958,9 @@ button:focus-visible { outline: none; }
       title: (og || document.title || "").trim(),
       url: c.d.url,
       at: c.d.at,
+      over: playedFacts(c.v),
       ...(c.d.embed ? { embed: true } : {}),
+      ...(c.d.preview ? { preview: true } : {}),
       ...(domSubs.length ? { subs: domSubs } : {}),
     };
     const l = { state: "pending", at: Date.now(), href: location.href, asked };
@@ -1934,8 +1996,8 @@ button:focus-visible { outline: none; }
       let s = found;
       // #1092: the page found nothing (a feed, a post yt-dlp can't read, a site it doesn't
       // know): what the tab played for this video, when something fits it.
-      // Not for an embedded YouTube player (#1965): what its page played is the page's own.
-      if (!sound && !c.d.embed && playedWanted(s) && alive()) {
+      // A YouTube embed (#1965) or recommendation (#3877) doesn't own its page's streams.
+      if (!sound && !c.d.embed && !c.d.preview && playedWanted(s) && alive()) {
         // Nothing played yet: the stream its page wrote for it, within the same minute (the
         // look-up ends then, whatever it found).
         const p =
@@ -2372,6 +2434,12 @@ button:focus-visible { outline: none; }
     }
     // A short muted loop without controls, that its site doesn't name (decorative).
     if (decorative(v)) return false;
+    // An unnamed watch-page preview has no safe fallback: everything on the tab could be
+    // the main video's (#3877). Use the cached description on the button's animation frames.
+    if (location.pathname === "/watch" && siteName(host) === "youtube.com") {
+      const { d } = describeNow(v);
+      if (d.preview && !d.url) return false;
+    }
     const s = getComputedStyle(v);
     return s.visibility !== "hidden" && s.display !== "none" && (Number(s.opacity) > 0.05 || paintedOver(v, r));
   }
@@ -2565,12 +2633,7 @@ button:focus-visible { outline: none; }
     const h = pill.offsetHeight || 30;
     const at = dragging ? dragging.at : held && !chosen ? held.at : spot(r, w, h);
     const p = spotAt(r, w, h, at, INSET, GAP, view());
-    const left = p.left;
-    // Over the part of the video on screen: one scrolled half out keeps its button in view.
-    // Outside the player it is where it fits (spotAt).
-    const visTop = Math.max(r.top, 0) + INSET;
-    const visBottom = Math.min(r.bottom, innerHeight) - INSET - h;
-    const top = p.out ? p.top : Math.min(Math.max(p.top, visTop), Math.max(visTop, visBottom));
+    const { left, top } = p;
     root.style.setProperty("transform", `translate(${Math.round(left)}px, ${Math.round(top)}px)`, "important");
     // Its end against the edge it was put at: the right one, or (outside, at the player's left)
     // its own end.
@@ -2713,7 +2776,14 @@ button:focus-visible { outline: none; }
     }
     const roomX = Math.max(0, r.width - w - 2 * inset);
     const roomY = Math.max(0, r.height - h - 2 * inset);
-    return { left: r.left + inset + at.x * roomX, top: r.top + inset + at.y * roomY, out: false };
+    const left = r.left + inset + at.x * roomX;
+    const top = r.top + inset + at.y * roomY;
+    // #2731: test for controls where the button will be drawn, even when the player's
+    // corner has scrolled out of view. The drag guide still follows the whole edge.
+    if (view.height === Infinity) return { left, top, out: false };
+    const first = Math.max(r.top, 0) + inset;
+    const last = Math.max(first, Math.min(r.bottom, view.height) - inset - h);
+    return { left, top: Math.min(Math.max(top, first), last), out: false };
   }
 
   // The spot a drag has the button at (its corner at `left`, `top`): over the player while its
@@ -2889,19 +2959,25 @@ button:focus-visible { outline: none; }
     // Its own plain file (not a stream the page assembles, blob:). Not beside a post a big site's
     // reader knows (#689): the app would take the file over the post, its title and qualities.
     const file = /^https?:/i.test(m.currentSrc || "") ? m.currentSrc : "";
-    const post = Boolean(url) && url !== location.href && SITES.some((s) => s.hosts.test(siteName(host)));
+    const site = SITES.find((s) => s.hosts.test(siteName(host)));
+    const post = Boolean(url) && url !== location.href && Boolean(site) && !site.keepFile;
     // A YouTube player embedded under the page's layer (#1965): its video is another site's, and
     // nothing the page itself plays or wrote is it.
     const embed = Boolean(embeddedYouTube(v));
+    // A short clip played on hover is not the full video the card links to (#3877).
+    const preview = !embed && watchPreview(v, location);
     return {
       drm: Boolean(m.mediaKeys),
-      src: post ? "" : file,
+      src: post || preview ? "" : file,
       // What a player fed by the page plays (a MediaSource's blob:): one per video it plays.
       blob: /^blob:/i.test(m.currentSrc || "") ? m.currentSrc : "",
       // Before it plays (no file, no blob:): the stream its page wrote for it is looked for as
       // its look-up starts (pageStream), not here: this runs as the button follows the pointer.
       page: !embed && !file && !/^blob:/i.test(m.currentSrc || ""),
       ...(embed ? { embed: true } : {}),
+      ...(preview ? { preview: true } : {}),
+      // Named by the page alone, and not its only player (#3244).
+      ...(!file && !embed && url === location.href && !playedFacts(v).alone ? { beside: true } : {}),
       url,
       // The middle of the video: where the background asks the page's own player what it plays.
       at: { x: r.left + r.width / 2, y: r.top + r.height / 2 },
@@ -3095,7 +3171,7 @@ button:focus-visible { outline: none; }
       const og = location.href === landedAt ? document.querySelector('meta[property="og:title"]')?.content : "";
       const title = (og || document.title || "").trim();
       const domSubs = domSubtitles(video);
-      const asked = { src: d.src, title, url: d.url, at: d.at, ...(d.embed ? { embed: true } : {}), ...(part === null ? {} : { part }), ...(domSubs.length ? { subs: domSubs } : {}) };
+      const asked = { src: d.src, title, url: d.url, at: d.at, ...(d.embed ? { embed: true } : {}), ...(d.preview ? { preview: true } : {}), ...(part === null ? {} : { part }), ...(domSubs.length ? { subs: domSubs } : {}) };
       const j = { video, src: mediaOf(video).currentSrc || "", href: location.href, asked, row, toWindow };
       const c = { v: video, d, key: lookKey(d) };
       let l = lookOf(c);
@@ -3121,6 +3197,11 @@ button:focus-visible { outline: none; }
         if (!subsOnlyOffered(l)) return setStatus({ state: "warn", text: t("video_choice_expired") }, 9000);
         return await pick(j, l, SUBS_ONLY_CHOICE, true);
       }
+      // Thumbnail only (#3524): the video's picture alone, the same way.
+      if (row && row.thumbOnly) {
+        if (!thumbOnlyOffered(l)) return setStatus({ state: "warn", text: t("video_choice_expired") }, 9000);
+        return await pick(j, l, THUMB_ONLY_CHOICE, false, true);
+      }
       const choices = l.choices;
       const i = row ? row.choice : choices.indexOf(bestOf(l));
       if (!Number.isInteger(i) || i < 0 || i >= Math.min(choices.length, 100)) return setStatus({ state: "err", text: t("video_no_answer") });
@@ -3140,6 +3221,8 @@ button:focus-visible { outline: none; }
   // The place a Subtitles only pick names (#2731, mdm_ipc::SUBS_ONLY_CHOICE): beyond every menu's
   // list, so an MDM that doesn't know `subsOnly` refuses it rather than download a quality.
   const SUBS_ONLY_CHOICE = 1048576;
+  // The same for a Thumbnail only pick (#3524, mdm_ipc::THUMB_ONLY_CHOICE).
+  const THUMB_ONLY_CHOICE = 1048577;
 
   // The menu's "Subtitles only" (#2731): once the look-up found subtitles to save alone, as the
   // app says (`subs_only`; an older app never says so, and before the look-up ends it isn't
@@ -3148,16 +3231,25 @@ button:focus-visible { outline: none; }
     return Boolean(look && look.state === "ready" && look.subs_only === true && look.token && !look.file);
   }
 
+  // The menu's "Thumbnail only" (#3524): once the look-up found a picture of the video, as the app
+  // says (`thumb_only`), under the same conditions.
+  function thumbOnlyOffered(look) {
+    return Boolean(look && look.state === "ready" && look.thumb_only === true && look.token && !look.file);
+  }
+
   // A quality the look-up offered: MDM downloads it without opening the browser's window.
   // `subsOnly` (#2731): the video's subtitles alone instead, in the language picked among the
   // menu's subtitles, else the one MDM picks (the interface's, the video's own, the first).
-  async function pick(j, l, i, subsOnly = false) {
-    if (subsOnly ? !subsOnlyOffered(l) : !l.token || l.picked || !(i >= 0 && i < Math.min(l.choices.length, 100))) return;
+  // `thumbOnly` (#3524): its picture alone.
+  async function pick(j, l, i, subsOnly = false, thumbOnly = false) {
+    if (thumbOnly ? !thumbOnlyOffered(l) : subsOnly ? !subsOnlyOffered(l) : !l.token || l.picked || !(i >= 0 && i < Math.min(l.choices.length, 100))) return;
     if (l.picked) return;
     l.picked = true;
     // A chip's choice only to an app that showed them (`subs_only`, fillFilters).
     const subs = l.subs_only === true && Array.isArray(l.subtitles) && l.subtitles.length;
-    const subMsg = subsOnly
+    const subMsg = thumbOnly
+      ? { type: "video-pick", token: l.token, choice: i, thumbOnly: true }
+      : subsOnly
       ? { type: "video-pick", token: l.token, choice: i, subsOnly: true, ...(subs && subPick ? { subLang: subPick, ...(subPickAuto ? { subAuto: true } : {}) } : {}) }
       : subs && subPick !== undefined
         ? { type: "video-pick", token: l.token, choice: i, subLang: subPick, ...(subPick && subPickAuto ? { subAuto: true } : {}) }
@@ -3176,7 +3268,7 @@ button:focus-visible { outline: none; }
     const a = lookupAction(s, t, true);
     if (a.act === "flash") {
       if (s.state === "busy") l.picked = false;
-      return showFlash(a, l, subsOnly ? t("video_subs_only") : qualityName(l.choices[i], t));
+      return showFlash(a, l, thumbOnly ? t("video_thumb_only") : subsOnly ? t("video_subs_only") : qualityName(l.choices[i], t));
     }
     if (s.state === "busy") {
       l.picked = false;
@@ -3213,7 +3305,7 @@ button:focus-visible { outline: none; }
   async function useWindow(j, { direct = false, words = "" } = {}) {
     if (!firstWindow(j)) return;
     // Where the video is now, for the background to ask the page's player there.
-    const r = await send({ type: "video", ...j.asked, ...(direct ? { direct: true } : {}), at: middle(j.video, j.asked.at) });
+    const r = await send({ type: "video", ...j.asked, over: playedFacts(j.video), ...(direct ? { direct: true } : {}), at: middle(j.video, j.asked.at) });
     if (r.gone) return;
     if (r.ok) {
       lastShow = r.show || "";
@@ -3268,8 +3360,9 @@ button:focus-visible { outline: none; }
     }
     const look = lookOf(c);
     item("subs").hidden = !subsOnlyOffered(look);
+    item("thumb").hidden = !thumbOnlyOffered(look);
     const site = host.replace(/^www\./, "");
-    $(".mh .t").textContent = String((look && look.title) || document.title || "").slice(0, 200);
+    $(".mh .t").textContent = String(look?.title || (c?.d.preview ? "" : document.title) || "").slice(0, 200);
     $(".mh .s").textContent = headerLine("", video && mediaOf(video).duration, site);
     rows.replaceChildren();
     filters.replaceChildren();
@@ -3576,6 +3669,7 @@ button:focus-visible { outline: none; }
     // #1662: the app's window with Part ticked, From where the video is now.
     if (act === "part") return download(null, true, partFrom(mediaOf(video)));
     if (act === "subs") return download({ subsOnly: true, token: (lookOf(video ? describeNow(video) : null) || {}).token || "" });
+    if (act === "thumb") return download({ thumbOnly: true, token: (lookOf(video ? describeNow(video) : null) || {}).token || "" });
     if (act === "fullscreen") {
       hideFullscreen = !hideFullscreen;
       syncFullscreenItem();
@@ -3866,7 +3960,7 @@ button:focus-visible { outline: none; }
     const c = describeNow(v);
     const look = lookOf(c);
     const base = {
-      title: String((look && look.title) || document.title || "").slice(0, 200),
+      title: String(look?.title || (c.d.preview ? "" : document.title) || "").slice(0, 200),
       sub: headerLine("", mediaOf(v).duration, host.replace(/^www\./, "")),
       ...(status ? { status: { state: status.state, text: status.text } } : {}),
     };
